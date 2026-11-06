@@ -220,8 +220,10 @@ the original project.
   design was kept; dumping the knowledge into context was not adopted.
 - **Follow-up (2026-11-06):** the `none` and `atlas` arms rerun with smaller models (Claude Haiku 5.5,
   gpt-6-luna). The atlas raised their pass rates more than the frontier models', at similar token savings.
+- **Follow-up (2026-11-06):** all four models rerun at low reasoning effort. With the atlas, three of them kept
+  their pass rates; without it, all four dropped. The atlas lets an agent run at lower effort, which is cheaper.
 - **Lesson:** budget guards based on list-price estimates, or on the CLI's own cost figure, can undercount real
-  billing. Use a lower cap and check actual billing.
+  billing. Cap on billed spend: the low-effort follow-up stopped runs based on the provider's usage data.
 - **Report:** [benchmark.md](benchmark.md).
 
 ### D29 — Installable `researchatlas` CLI with an atlas home

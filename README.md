@@ -181,10 +181,10 @@ Ratios are relative to `none`: the geometric mean over questions, with bootstrap
 | Claude Code | **atlas** | **0.49** (0.41–0.58) | **0.65** (0.56–0.75) | 0.41 | **26/27** | **$0.24** |
 | Claude Code | dump | 1.57 | 2.62 | 0.47 | 17/18 | $0.95 |
 | Claude Code | hint | 1.05 | 1.07 | 0.73 | 13/18 | $0.58 |
-| Codex | none | – | – | – | 13/15 | $0.44 |
+| Codex | none | – | – | – | 13/15 | $0.45 |
 | Codex | **atlas** | **0.42** (0.34–0.53) | **0.59** (0.50–0.68) | 0.43 | **14/15** | **$0.24** |
-| Codex | dump | 3.74 | 2.35 | 1.87 | 11/13 | $1.06 |
-| Codex | hint | 0.92 | 0.98 | 0.99 | 10/15 | $0.53 |
+| Codex | dump | 3.74 | 2.35 | 1.87 | 11/13 | $1.08 |
+| Codex | hint | 0.92 | 0.98 | 0.99 | 10/15 | $0.54 |
 
 - The atlas pointer roughly **halved token use** and **cut wall time by more than half**, with the same or better
   answer quality.
@@ -196,9 +196,14 @@ A follow-up with smaller models (Claude Haiku 5.5 and gpt-6-luna, `none` and `at
 quality gain: pass rates rose from 17/27 to 26/27 for both agents, at 0.55× and 0.37× the tokens, and cost per
 passing answer fell to $0.05 and $0.02.
 
-These numbers are from one project with 9 questions, so treat them as indicative. The benchmark cost $91.54 in
-API spend and the follow-up $5.67; the [report](docs/benchmark.md) has the questions, isolation, grading,
-per-question results and limitations.
+A second follow-up reran all four models at low reasoning effort. With the atlas, Claude Opus 5.5, gpt-6.1-sol
+and Claude Haiku 5.5 still passed 25 or 26 of 27; without it, pass rates fell to between 10/27 and 21/27. Claude
+Haiku 5.5 at low effort with the atlas matched Claude Opus 5.5 at high effort (26/27) at an eighth of the cost per
+pass. gpt-6-luna needed more effort: 18/27 with the atlas at low, 26/27 at max.
+
+These numbers are from one project with 9 questions, so treat them as indicative. The three runs cost $120.20 in
+billed API spend; the [report](docs/benchmark.md) has the questions, isolation, grading, per-question results and
+limitations.
 
 ## Scope
 

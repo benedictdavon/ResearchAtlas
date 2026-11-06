@@ -1,24 +1,30 @@
 # Benchmark
 
 Does pointing a coding agent at the atlas help, and what does it cost? This page reports a controlled comparison run
-on 2026-11-02 on the research project ResearchAtlas was built for ([background.md](background.md)), and a
-follow-up on 2026-11-06 with smaller models ([Smaller models](#smaller-models)). Design decision: D28.
+on 2026-11-02 on the research project ResearchAtlas was built for ([background.md](background.md)), and two
+follow-ups on 2026-11-06: with smaller models ([Smaller models](#smaller-models)) and at low reasoning effort
+([Low reasoning effort](#low-reasoning-effort)). Design decision: D28.
 
 ## Summary
 
 - **Fewer tokens, less time, same or better answers.** On 9 research questions, runs with the atlas pointer used
   **0.49×** (Claude Code) and **0.42×** (Codex) the tokens of runs without it, and finished in less than half the
   wall time. Pass rates rose from 19/26 to 26/27 (Claude Code) and from 13/15 to 14/15 (Codex).
-- **Cheaper per correct answer.** Cost per passing answer fell from $0.50 to $0.24 (Claude Code) and from $0.44 to
+- **Cheaper per correct answer.** Cost per passing answer fell from $0.50 to $0.24 (Claude Code) and from $0.45 to
   $0.24 (Codex).
-- **No overhead when it isn't needed.** On control questions that don't need the atlas, the pointer changed token
-  use by 0.96× and 1.00×.
+- **Little overhead when it isn't needed.** On control questions that don't need the atlas, the pointer changed token
+  use by 0.96× and 1.00× in the first run. The largest overhead, 1.55× for Claude Haiku 5.5 at low effort, came
+  from one extra checking command, not from reading the atlas.
 - **Loading the whole knowledge base is the expensive option.** Telling the agent to read every knowledge file
   first gave similar quality at 1.6× (Claude Code) and 3.7× (Codex) the tokens.
 - **A folder hint is no substitute.** A user-style hint about where to look left token use about the same and, for
   Codex, lowered the pass rate.
 - **Smaller models gain more.** Rerun with Claude Haiku 5.5 and gpt-6-luna, the atlas raised pass rates from 17/27
   to 26/27 for both agents, at 0.55× and 0.37× the tokens. Cost per passing answer was $0.05 and $0.02.
+- **With the atlas, low reasoning effort is enough.** At effort low, Claude Opus 5.5, gpt-6.1-sol and Claude Haiku
+  5.5 still passed 25 or 26 of 27 with the atlas, the frontier models at 0.6× and 0.7× the cost per pass of the
+  first run. Without it, pass rates fell to between 10/27 and 21/27. gpt-6-luna was the exception: 18/27 with the
+  atlas at low effort, against 26/27 at max.
 
 The evidence comes from one project and 9 questions, so treat it as indicative ([limitations](#limitations)).
 
@@ -122,10 +128,10 @@ More detail: [transcript-formats.md](transcript-formats.md#agent-isolation-for-b
 | Claude Code | **`atlas`** | 27 | **26/27** | **0.96** | **196k** | **$0.23** | **$0.24** | **45 s** |
 | Claude Code | `dump` | 18 | 17/18 | 0.96 | 593k | $0.90 | $0.95 | 56 s |
 | Claude Code | `hint` | 18 | 13/18 | 0.88 | 337k | $0.42 | $0.58 | 83 s |
-| Codex | `none` | 15 | 13/15 | 0.92 | 239k | $0.38 | $0.44 | 90 s |
-| Codex | **`atlas`** | 15 | **14/15** | **0.97** | **128k** | **$0.22** | **$0.24** | **54 s** |
-| Codex | `dump` | 13 | 11/13 | 0.94 | 1,620k | $0.90 | $1.06 | 196 s |
-| Codex | `hint` | 15 | 10/15 | 0.85 | 280k | $0.35 | $0.53 | 99 s |
+| Codex | `none` | 15 | 13/15 | 0.92 | 239k | $0.39 | $0.45 | 90 s |
+| Codex | **`atlas`** | 15 | **14/15** | **0.97** | **128k** | **$0.23** | **$0.24** | **54 s** |
+| Codex | `dump` | 13 | 11/13 | 0.94 | 1,620k | $0.91 | $1.08 | 196 s |
+| Codex | `hint` | 15 | 10/15 | 0.85 | 280k | $0.36 | $0.54 | 99 s |
 
 Ratios to `none`, with 95% confidence intervals:
 
@@ -239,39 +245,123 @@ Median tokens (thousands) / mean score:
 - **Controls:** all 24 control runs passed. Tokens with the pointer were 0.94× (0.86–1.02) for Claude Code and
   1.04× (1.01–1.06) for Codex, a small overhead on base sizes of 13k (C1) and 70k (C2) tokens.
 
-### Across model tiers
+## Low reasoning effort
+
+Reasoning effort trades thinking for tokens and time. Later on 2026-11-06, all four models were rerun at effort low,
+with the `none` and `atlas` arms, to see whether the atlas lets an agent think less without losing quality.
+
+### What changed
+
+| | Claude Code | Codex |
+|---|---|---|
+| Version | 2.1.308 | codex-cli 0.166.0 |
+| Models | Claude Opus 5.5 (1M context) and Claude Haiku 5.5, effort low | gpt-6.1-sol and gpt-6-luna, effort low |
+| Repetitions | 3 for `none` and `atlas` | 3 for `none` and `atlas` |
+| Scored runs | 66 per model | 66 per model |
+
+- Same questions, answer keys, knowledge base (unchanged since the smaller-model follow-up), sandbox, metrics and
+  grading protocol, with fresh blind graders. No run timed out or spawned a subagent.
+- All costs are checked against the provider's per-model billing. Claude Opus costs are as reported by Claude
+  Code, which matched the bill to the cent; Claude Haiku costs are computed from tokens at billed prices; Codex
+  estimates are scaled to the bill (see [Spend](#spend)).
+- Runs were stopped automatically if billed spend approached a fixed cap. None were.
+
+### Results
+
+Research questions (A1 to T2), 27 runs per row:
+
+| Agent | Model | Arm | Pass | Mean score | Critical errors | Median tokens | Mean cost per run | Cost per pass | Median wall time |
+|---|---|---|---|---|---|---|---|---|---|
+| Claude Code | Claude Opus 5.5 | `none` | 15/27 | 0.78 | 0 | 148k | $0.152 | $0.274 | 45 s |
+| Claude Code | Claude Opus 5.5 | **`atlas`** | **26/27** | **0.98** | 0 | **91k** | **$0.139** | **$0.144** | **33 s** |
+| Claude Code | Claude Haiku 5.5 | `none` | 12/27 | 0.67 | 2 | 254k | $0.042 | $0.095 | 66 s |
+| Claude Code | Claude Haiku 5.5 | **`atlas`** | **26/27** | **0.96** | 0 | **144k** | **$0.027** | **$0.028** | **36 s** |
+| Codex | gpt-6.1-sol | `none` | 21/27 | 0.84 | 0 | 128k | $0.209 | $0.269 | 35 s |
+| Codex | gpt-6.1-sol | **`atlas`** | **25/27** | **0.96** | 0 | **84k** | **$0.153** | **$0.165** | **24 s** |
+| Codex | gpt-6-luna | `none` | 10/27 | 0.62 | 2 | 149k | $0.012 | $0.032 | 39 s |
+| Codex | gpt-6-luna | **`atlas`** | **18/27** | **0.85** | 0 | **57k** | **$0.006** | **$0.010** | **18 s** |
+
+Relative to `none` (geometric mean over questions, bootstrap 95% CI):
+
+| Agent | Model | Tokens | Cost | Wall time | Score difference |
+|---|---|---|---|---|---|
+| Claude Code | Claude Opus 5.5 | **0.71** (0.63–0.78) | **0.89** (0.81–0.99) | **0.67** (0.54–0.83) | +0.20 (+0.04 to +0.40) |
+| Claude Code | Claude Haiku 5.5 | **0.63** (0.49–0.81) | **0.66** (0.54–0.80) | **0.61** (0.41–0.93) | +0.30 (+0.15 to +0.45) |
+| Codex | gpt-6.1-sol | **0.56** (0.45–0.70) | **0.76** (0.67–0.86) | **0.60** (0.49–0.71) | +0.12 (−0.02 to +0.27) |
+| Codex | gpt-6-luna | **0.42** (0.30–0.58) | **0.59** (0.47–0.72) | **0.49** (0.38–0.61) | +0.23 (+0.09 to +0.36) |
+
+Median tokens (thousands) / mean score:
+
+| Question | Opus `none` | Opus `atlas` | Haiku `none` | Haiku `atlas` | Sol `none` | Sol `atlas` | Luna `none` | Luna `atlas` |
+|---|---|---|---|---|---|---|---|---|
+| A1 retrieval | 232 / 0.44 | 259 / 0.94 | 353 / 0.56 | 148 / 0.94 | 255 / 0.72 | 91 / 1.00 | 156 / 0.44 | 58 / 0.72 |
+| A2 retrieval | 180 / 0.67 | 141 / 1.00 | 435 / 0.57 | 137 / 1.00 | 296 / 1.00 | 91 / 1.00 | 289 / 0.52 | 55 / 0.86 |
+| A3 retrieval | 77 / 0.20 | 56 / 1.00 | 111 / 0.20 | 161 / 0.73 | 98 / 0.20 | 57 / 0.80 | 53 / 0.20 | 32 / 0.40 |
+| A4 retrieval | 171 / 0.75 | 225 / 1.00 | 370 / 0.33 | 211 / 1.00 | 147 / 0.67 | 82 / 1.00 | 102 / 0.50 | 58 / 1.00 |
+| A5a retrieval | 100 / 1.00 | 92 / 1.00 | 163 / 1.00 | 111 / 1.00 | 154 / 1.00 | 91 / 1.00 | 150 / 1.00 | 91 / 0.92 |
+| A5b retrieval | 117 / 1.00 | 84 / 0.92 | 191 / 0.67 | 103 / 1.00 | 88 / 1.00 | 60 / 0.83 | 62 / 0.75 | 55 / 0.75 |
+| A6 negative | 132 / 1.00 | 78 / 1.00 | 199 / 1.00 | 307 / 1.00 | 106 / 1.00 | 83 / 1.00 | 126 / 0.67 | 63 / 1.00 |
+| T1 task | 203 / 1.00 | 122 / 1.00 | 364 / 1.00 | 135 / 1.00 | 128 / 1.00 | 109 / 1.00 | 381 / 1.00 | 71 / 1.00 |
+| T2 task | 81 / 1.00 | 55 / 1.00 | 316 / 0.67 | 206 / 1.00 | 140 / 1.00 | 56 / 1.00 | 161 / 0.50 | 31 / 1.00 |
+
+- **With the atlas, quality held at low effort** for Claude Opus, Claude Haiku and gpt-6.1-sol: 25 or 26 of 27
+  passed, as at high effort. All four score differences are positive; three confidence intervals exclude zero.
+- **Without the atlas, low effort cost quality.** Every model passed less often than at its higher effort, and all
+  four critical errors came from `none` runs: two Haiku answers to A4 gave the non-existent mount path as the data's
+  location, one gpt-6-luna answer to A6 offered a "closest match" for the dataset that never existed, and another
+  gave a non-existent export folder for T2.
+- **gpt-6-luna is the exception.** With the atlas it passed 18/27 at low effort, against 26/27 at max. It lost most
+  points on A1 to A3, which combine several facts.
+- **Tokens fell on most questions, not all.** The atlas used more tokens than `none` on four of the 36
+  question-model pairs. Cost fell less than tokens, as in the first run, because the savings are mostly in cheap
+  cached input.
+- **Controls:** all 48 control runs passed. Tokens with the pointer were 1.02× (Opus), 1.07× (Sol) and 1.02×
+  (Luna). For Haiku they were 1.55× (1.20–1.99): with the pointer it ran one command to check the interpreter path
+  before answering C1, and the extra turn doubled a 26k-token answer. It didn't open the atlas.
+
+## Across models and effort levels
 
 Pass rate and cost per pass on the research questions:
 
-| Agent | Model | `none` | `atlas` |
-|---|---|---|---|
-| Claude Code | Claude Opus 5.5 | 19/26, $0.50 | 26/27, $0.24 |
-| Claude Code | Claude Haiku 5.5 | 17/27, $0.13 | 26/27, $0.05 |
-| Codex | gpt-6.1-sol | 13/15, $0.44 | 14/15, $0.24 |
-| Codex | gpt-6-luna | 17/27, $0.07 | 26/27, $0.02 |
+| Agent | Model | Effort | Date | `none` | `atlas` |
+|---|---|---|---|---|---|
+| Claude Code | Claude Opus 5.5 | high | 2026-11-02 | 19/26, $0.50 | 26/27, $0.24 |
+| Claude Code | Claude Opus 5.5 | low | 2026-11-06 | 15/27, $0.27 | 26/27, $0.14 |
+| Claude Code | Claude Haiku 5.5 | high | 2026-11-06 | 17/27, $0.13 | 26/27, $0.05 |
+| Claude Code | Claude Haiku 5.5 | low | 2026-11-06 | 12/27, $0.10 | 26/27, $0.03 |
+| Codex | gpt-6.1-sol | high | 2026-11-02 | 13/15, $0.45 | 14/15, $0.24 |
+| Codex | gpt-6.1-sol | low | 2026-11-06 | 21/27, $0.27 | 25/27, $0.17 |
+| Codex | gpt-6-luna | max | 2026-11-06 | 17/27, $0.07 | 26/27, $0.02 |
+| Codex | gpt-6-luna | low | 2026-11-06 | 10/27, $0.03 | 18/27, $0.01 |
 
-With the atlas, the smaller models passed about as often as the frontier models did with it, at a fifth (Claude
-Code) and a twelfth (Codex) of the cost per pass, and more often than the frontier models without it. Read this
-comparison loosely: the runs are four days apart, the knowledge base had grown, A3's database state had changed, the Codex CLI was
-newer and the graders were different.
-
+- With the atlas, seven of the eight setups passed at least 93% of research questions (25 or 26 of 27, or 14 of
+  15). Without it, pass rates ranged from 37% to 87%, with a median of 63%.
+- With the atlas, Claude Haiku 5.5 at low effort passed as often as Claude Opus 5.5 at high effort, at an eighth of
+  the cost per pass. Claude Opus 5.5 at low effort with the atlas passed more often than at high effort without it,
+  at under a third of the cost per pass.
+- Read the comparison with the first run loosely: those runs are four days older, the knowledge base had grown
+  since, A3's database state had changed, the Codex CLI was newer and the graders were different. Rows dated
+  2026-11-06 share the questions, knowledge base and CLI versions.
 
 ## Spend
+
+All figures are the provider's billed amounts per model, read from its usage data by the hour. Grading isn't
+included.
 
 Billed for the first run (2026-11-02), including the discarded pilot and setup probes:
 
 | Model | Requests | Billed |
 |---|---|---|
 | Claude Opus 5.5 (Claude Code) | 1,004 | $46.02 (Claude Code reported $46.21) |
-| gpt-6.1-sol (Codex) | 1,195 | $45.50 |
+| gpt-6.1-sol (Codex) | 1,200 | $46.41 |
 | Subagent models | – | $0.02 |
-| **Total** | | **$91.54** |
+| **Total** | | **$92.45** |
 
 Codex reports tokens but not cost. Estimated from list prices ($2 input, $0.10 cached input, $10 output per million
-tokens), the Codex runs came to $19.40, 2.36× less than billed, and the budget guard based on that estimate didn't
+tokens), the Codex runs came to $19.32, 2.40× less than billed, and the budget guard based on that estimate didn't
 hold its cap. Runs stopped there, which is why Codex has fewer repetitions. The Codex dollar figures above are the
-estimates scaled by 2.36. Ratios don't depend on this if prices scale uniformly. If the whole gap sat in one price
-component, the Codex `atlas` cost ratio would be 0.49×, 0.64× or 0.53×, and `dump` 3.19×, 2.21× or 1.85×; the
+estimates scaled by 2.40. Ratios don't depend on this if prices scale uniformly. If the whole gap sat in one price
+component, the Codex `atlas` cost ratio would be 0.48×, 0.64× or 0.53×, and `dump` 3.20×, 2.21× or 1.85×; the
 conclusions hold in every case. Lesson: cap budgets on billed spend, not on list-price estimates.
 
 The smaller-model follow-up (2026-11-06), including three repeated runs:
@@ -285,8 +375,22 @@ The smaller-model follow-up (2026-11-06), including three repeated runs:
 Neither CLI's figure was usable this time. Claude Code's reported cost was 4.3× below the bill: its Haiku 5.5 prices
 appear to be out of date. The bill matches the recorded tokens exactly at $0.50 input, $0.05 cache read, $0.625
 cache write and $2.50 output per million tokens, so the Claude Code costs in [Smaller models](#smaller-models) use
-those prices. The Codex estimate was 1.98× below the bill, and the Codex costs are scaled by that factor. Grading
-isn't included in either total.
+those prices. The Codex estimate was 1.98× below the bill, and the Codex costs are scaled by that factor.
+
+The low-effort follow-up (2026-11-06), with a guard that stopped runs at a cap on billed spend rather than on
+estimates:
+
+| Model | Runs | Billed |
+|---|---|---|
+| Claude Opus 5.5 (Claude Code) | 66 | $8.81 (Claude Code reported $8.81) |
+| gpt-6.1-sol (Codex) | 66 | $10.73 (list-price estimate $4.58) |
+| Claude Haiku 5.5 (Claude Code) | 66 | $2.01 (Claude Code reported $0.44) |
+| gpt-6-luna (Codex) | 66 | $0.54 (list-price estimate $0.23) |
+| **Total** | | **$22.08** |
+
+Claude Code's figure was exact for Opus and, as before, too low for Haiku, whose costs are again computed from
+tokens. The Codex costs in [Low reasoning effort](#low-reasoning-effort) are scaled by 2.34 (gpt-6.1-sol) and 2.30
+(gpt-6-luna). Across all three runs the benchmark cost $120.20.
 
 ## Limitations
 
@@ -300,8 +404,8 @@ isn't included in either total.
 - **Imperfect blinding.** Answers that cite the atlas reveal their arm. Graders were told to ignore sources.
 - **Ceiling effect.** In the first run, Codex without the atlas already passed 13/15, which leaves little room to
   show a quality gain. The smaller models had more room.
-- **Derived costs** (see [Spend](#spend)). Codex costs are estimates scaled to the bill. Claude Code costs are as
-  reported in the first run and recomputed from tokens in the follow-up.
+- **Derived costs** (see [Spend](#spend)). Codex costs are estimates scaled to the bill. Claude Opus costs are as
+  reported by Claude Code; Claude Haiku costs are recomputed from tokens.
 - **Tool calls aren't comparable across agents.** Codex batches several commands into one call.
 - **One contaminated run.** One Codex `none` run listed the hidden, empty atlas folder; nothing could leak from it.
 - **Scoring takes the final message only.** One Claude Haiku `none` run gave its answer in an earlier message and
