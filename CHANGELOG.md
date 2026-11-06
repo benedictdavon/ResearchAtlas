@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-06
+
+### Added
+- Benchmark results at low reasoning effort for all four models (Claude Opus 5.5, Claude Haiku 5.5, gpt-6.1-sol,
+  gpt-6-luna), and a table comparing every model and effort level.
+
+### Changed
+- Benchmark report: costs checked against per-model billing. The first run's gpt-6.1-sol bill is $46.41 (was
+  $45.50, an earlier snapshot), so its Codex cost figures rise by about 2%. Ratios are unchanged.
+
 ## [0.1.1] - 2026-11-06
 
 ### Added
@@ -38,6 +48,7 @@ First public release.
 - End-to-end demo on a fictional project (`examples/demo`).
 - CI on Ubuntu and macOS with Python 3.11 to 3.13.
 
-[Unreleased]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/benedictdavon/ResearchAtlas/releases/tag/v0.1.0
