@@ -826,6 +826,66 @@ def grid(args):
     print(json.dumps(result, indent=1))
 
 
+def audit(args):
+    """Case-isolation checks for prepared runs; reads no labels. For every case and every context in the given
+    run folders: no condensed session is dated after the question day (as-of cutoff); every turn ID a context shows
+    belongs to that case's own atlas; and the empty working directory of the model calls is still empty. Answer and
+    judge replies are counted for flagged account identifiers. Exits non-zero on any violation."""
+    from .data import date
+
+    report = {"cases": 0, "contexts": 0, "future_sessions": [], "foreign_turns": [], "context_leaks": 0, "replies": 0}
+    for run in args.runs:
+        frozen = run
+        manifest = read(run / "manifest.json")
+        if "phase3" in manifest:
+            frozen = Path(manifest["phase3"]["frozen_run"])
+        elif "phase2" in manifest:
+            frozen = Path(manifest["phase2"]["frozen_run"])
+        for item in manifest["cases"]:
+            case, src = run / item["case"], frozen / item["case"]
+            question = read(case / "question.json")
+            day = date(question["date"]).date()
+            # The case's own turns: every turn of its as-of history (the full-history context lists them all), plus
+            # the turns its condensed atlas maps (a subset; a few messages are not mapped, see the Phase 4 report).
+            own = set(read(src / "contexts.json")["B"]["turns"])
+            own |= {cid for msgs in read(src / "atlas.json")["messages"].values() for cid in msgs.values()}
+            later = sorted(
+                {
+                    d
+                    for d in SESSION_DAY.findall(
+                        "".join(p.read_text(encoding="utf-8") for p in (src / "atlas/work/sessions").glob("*.md"))
+                    )
+                    if d > f"{day}"
+                }
+            )
+            if later:
+                report["future_sessions"].append({"case": item["case"], "days": later})
+            report["cases"] += 1
+            for name in ("contexts.json", "context-D.json"):
+                if not (case / name).exists():
+                    continue
+                stored = read(case / name)
+                contexts = {"D": stored} if name == "context-D.json" else stored
+                for arm, context in contexts.items():
+                    report["contexts"] += 1
+                    shown = set(re.findall(r"\[(S\d{3}\.\d+)\]", context.get("context", "")))
+                    if foreign := sorted(shown - own):
+                        report["foreign_turns"].append({"case": item["case"], "arm": arm, "turns": foreign[:5]})
+            for reply in case.glob("*.json"):
+                if reply.name.startswith(("answer-", "judge-", "queries-")):
+                    report["replies"] += 1
+                    report["context_leaks"] += read(reply).get("context_leak") or 0
+        empty = run.parent / "inference-empty"
+        report.setdefault("inference_dirs_not_empty", [])
+        if empty.exists() and any(empty.iterdir()):
+            report["inference_dirs_not_empty"].append(str(empty))
+    print(json.dumps(report, indent=1))
+    if args.out:
+        write(args.out, report)
+    if report["future_sessions"] or report["foreign_turns"] or report["inference_dirs_not_empty"]:
+        raise SystemExit("isolation audit failed")
+
+
 def scan(args):
     """Scan every file under the given folders for the signed-in account's email, local account name or name-like
     fragments, and for any email address. Prints counts and file names only, never the matched values."""
@@ -882,6 +942,9 @@ def main():
     p = commands.add_parser("latency")
     p.add_argument("out", type=Path)
     p.add_argument("--repeats", type=int, default=3)
+    p = commands.add_parser("audit")
+    p.add_argument("runs", type=Path, nargs="+")
+    p.add_argument("--out", type=Path)
     p = commands.add_parser("scan")
     p.add_argument("paths", type=Path, nargs="+")
     p.add_argument("--out", type=Path)
@@ -896,6 +959,7 @@ def main():
         "latency": latency,
         "grid": grid,
         "scan": scan,
+        "audit": audit,
     }
     handlers[args.command](args)
 
