@@ -237,3 +237,54 @@ the original project.
 - **Why:** a pip install has no writable code folder to keep data next to, and one home folder is easier to back up,
   version in a private repo and point agents at than an XDG split. The uploader (D24) runs `python -m atlaslib` from
   the home, so it works with either layout.
+
+### D30 — Experimental ranked and multi-hit `find`
+- **Why:** on a 50-question LongMemEval-S development set, legacy `find` (every word as a substring of one message,
+  one line per transcript) recovered 0.58 of the annotated evidence turns, against 0.85 for BM25 over the same
+  condensed messages. Messages holding the second half of a two-fact answer were lost because a transcript showed
+  one line, and any message missing one query word was invisible.
+  [Phase 2 report](memory-retrieval-phase2.md)
+- **Decision:** `--per-session N` shows up to N matching messages per transcript. `--ranked` scores knowledge
+  sections and session messages with Okapi BM25 (k1 1.2, b 0.75, word tokens, a short function-word stoplist, IDF
+  over the searched group) and accepts any section or message with a positive score. Paths keep the all-words
+  rule, so exact path lookups behave as before. Both are off by default; the legacy code path is untouched and its
+  output is byte-identical. The new modes skip the header block above a transcript's first message, whose title
+  repeats that message.
+- **Alternatives:** an embedding or hybrid ranker (needs a model and an index, against the stdlib-only rule);
+  ranked mode as the default (not until it is validated on held-out data and on research-project histories).
+- **Status:** experimental. The default changes only after held-out validation.
+
+### D31 — Context allocation stays an agent and harness policy, not a CLI feature
+- **Why:** Phase 2's evaluation harness reserved half of a 20 KB reader context for curated knowledge, which was
+  suspected of starving transcript evidence. Production `find` has no such budget: it prints ranked snippets and the
+  agent decides what to open. On the 50 LongMemEval development cases, giving curated text only the space it uses
+  (curated first up to half, transcripts fill the rest) scored 39/50 against 37/50, without significance. Removing
+  the 3-messages-per-transcript cap mattered more: complete multi-fact coverage rose from 0.59 to 0.79–0.86. Curated
+  text added no measurable accuracy on that personal-chat benchmark, but it added provenance, and on a synthetic
+  research history it alone answered a status question. [Phase 3 report](memory-allocation-phase3.md)
+- **Decision:** no allocator, packing mode or default change in the CLI. The evaluation harness models allocation
+  as configuration (`evaluation/longmemeval/phase3.py`), with deterministic reassignment as the preferred rule wherever
+  a budget exists. The curated layer and the curation prompts stay unchanged.
+- **Alternatives:** a `find --pack BYTES` context mode (adds production surface before any held-out evidence); an
+  LLM-based allocator (no observed failure needs it); dropping the curated layer (not justified by a benchmark that
+  does not score provenance or status).
+- **Status:** revisit after the holdout (protocol in the Phase 3 report). The missing no-match signal in ranked
+  `find` was fixed by D32.
+
+### D32 — Ranked `find` reports term coverage
+- **Why:** ranked mode (D30) accepts any section or message that shares one word with the query. Asked for a dataset
+  that was never recorded ("april recordings"), it printed March results, and the default mode's "No match … don't
+  guess a path" signal was lost. The repository benchmark scores exactly this ([benchmark.md](benchmark.md), A6). The
+  cause is not the ranking but missing coverage information: the output never said which query words a hit
+  contained, or that a word occurs nowhere.
+- **Decision:** in ranked mode, `find` first names query words that occur in no knowledge section, path or session
+  message (`Not in the atlas: ...`), and repeats the don't-guess advice. If every word occurs somewhere but no single
+  result holds them all, it says so. Each knowledge section and session message it prints is labelled
+  `[lacks: ...]` with the query words it misses. Ranking, matching and the default mode are unchanged. The ranking
+  functions take an optional `stats` dict for the coverage data and return exactly what they returned before, so
+  evaluation contexts are byte-identical (checked on all 400 Phase 3 development contexts).
+- **Alternatives:** require a minimum share of query words per hit (would hide useful partial matches and needs a
+  tuned threshold); weight rare words more (BM25 already does, and ranking was not the defect); fall back to the
+  all-words rule (loses D30's recall gains).
+- **Status:** active for `--ranked`. Ranked mode stays experimental (D30).
+

@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `find --per-session N` shows up to N matching messages per transcript, and experimental `find --ranked` ranks
+  knowledge sections and session messages with BM25 instead of requiring every word (D30). Defaults are unchanged.
+- LongMemEval Phase 3 evaluation harness (`evaluation/longmemeval/phase3.py`): context-allocation policies, a
+  token-budget calibration, repeat runs, curation-utility and citation checks, and an artifact privacy scan; a
+  holdout power calculator (`evaluation/longmemeval/power.py`); and a deterministic research-memory probe
+  (`evaluation/research_probe.py`). Report: docs/memory-allocation-phase3.md. No CLI behaviour changed (D31).
+
+### Fixed
+- `find --ranked` no longer hides that the atlas lacks what was asked for. It names query words that occur nowhere
+  (`Not in the atlas: ...`), says when no single result holds every word, and labels each hit with the words it
+  lacks (D32). The default mode and the ranking itself are unchanged.
+
 ## [0.1.2] - 2026-11-06
 
 ### Added
