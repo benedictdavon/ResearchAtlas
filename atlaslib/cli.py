@@ -93,10 +93,23 @@ def main(argv=None):
     p.add_argument(
         "term",
         nargs="+",
-        help="words; all must occur in one knowledge section, path or session message (case-insensitive)",
+        help="words; all must occur in one knowledge section, path or session message (case-insensitive; see --ranked)",
     )
     p.add_argument(
         "--limit", type=int, default=10, help="results shown per group: sections, paths, session files (default 10)"
+    )
+    p.add_argument(
+        "--per-session",
+        type=int,
+        default=1,
+        metavar="N",
+        help="matching messages shown per session file (default 1)",
+    )
+    p.add_argument(
+        "--ranked",
+        action="store_true",
+        help="experimental: rank knowledge sections and session messages by BM25 and drop the all-words rule "
+        "for them; paths still need every word (docs/cli.md, find; D30)",
     )
     p.set_defaults(func=cmd_find)
 

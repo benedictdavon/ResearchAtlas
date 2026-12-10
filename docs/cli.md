@@ -115,7 +115,7 @@ Any unknown, ambiguous or (with `--report`) unlisted id aborts the whole command
 ## `find`
 
 ```
-researchatlas find WORD ... [--limit N]
+researchatlas find WORD ... [--limit N] [--per-session N] [--ranked]
 ```
 
 Case-insensitive search in three groups, each limited to `N` results (default 10):
@@ -126,6 +126,25 @@ Case-insensitive search in three groups, each limited to `N` results (default 10
 2. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
 3. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.
+
+Two experimental options change the knowledge and session groups (D30). Without them the output is unchanged.
+
+- `--per-session N` prints up to `N` matching messages per session file (default 1), best first. The header block
+  above a transcript's first message is not counted as a message in this mode.
+- `--ranked` scores knowledge sections and session messages with BM25 over word tokens and drops the all-words
+  rule for them: a section or message that shares any non-stopword token with the query can match, ranked by
+  score. Tokens split on `_`, so `rec_export_0920` also finds `export`. There is no stemming (`hamster` does not
+  match `hamsters`). Paths still need every word. Combine it with `--per-session` to see several ranked messages
+  from one transcript. Because one shared word is enough, a search for something the atlas never recorded would
+  otherwise look like a hit, so ranked output reports term coverage (D32):
+  - `Not in the atlas: april (...)` first when a query word occurs in no knowledge section, path or session message.
+    The hits that follow match only the other words. Don't guess a path from them.
+  - `No single section, path or message contains all of: ...` when every word occurs somewhere but never together.
+  - `[lacks: word]` after each knowledge section or session message that misses a query word.
+  Without `--ranked`, a query with no all-words match still prints `No match ...`.
+- `--per-session 1` (the default) uses the legacy search, which also counts the header block above a transcript's
+  first message; `--per-session 2` or more skips it. A transcript that matches only in its header therefore shows up
+  at 1 and not at 2.
 
 ## `import-copilot`
 
