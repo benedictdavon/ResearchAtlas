@@ -159,6 +159,12 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(paired_bootstrap([0] * 20, [0] * 20), [0.0, 0.0])
         self.assertEqual(paired_bootstrap([0] * 20, [1] * 20), [1.0, 1.0])
 
+    def test_answer_term_coverage_accepts_integer_reference_answers(self):
+        from .failures import term_coverage
+
+        self.assertEqual(term_coverage(3, "you finished 3 projects"), 1.0)
+        self.assertEqual(term_coverage(120, "about 12 minutes"), 0.0)
+
 
 class CitationTests(unittest.TestCase):
     def test_support_is_the_share_of_answer_words_in_cited_messages(self):

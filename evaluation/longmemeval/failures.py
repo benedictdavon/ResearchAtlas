@@ -101,8 +101,9 @@ def claims_coverage(case, answer):
 
 
 def term_coverage(answer, text):
-    # Whole-token membership: substring matching counted "paris" inside "comparison".
-    terms, present = set(words(answer)), set(words(text))
+    # Whole-token membership: substring matching counted "paris" inside "comparison". Some reference answers are
+    # integers in the dataset (five holdout cases, e.g. 3 or 120), so the answer is read as text.
+    terms, present = set(words(str(answer))), set(words(text))
     return round(len(terms & present) / len(terms), 2) if terms else None
 
 
