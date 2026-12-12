@@ -117,9 +117,11 @@ def raw_mentions(path, needles):
 
 def fresh(rec, c, fingerprint=None):
     """Index or cache record still matches the raw file (size and mtime) and was written with the same parser
-    revision and extraction settings (D36). A record without a fingerprint is never fresh when one is given."""
+    revision and extraction settings (D36). A record without a fingerprint is never fresh when one is given, and a
+    record kept after a failed parse (`stale`) never is."""
     return (
-        rec.get("raw_size") == c["size"]
+        not rec.get("stale")
+        and rec.get("raw_size") == c["size"]
         and rec.get("raw_mtime") == c["mtime"]
         and (fingerprint is None or rec.get("fingerprint") == fingerprint)
     )
@@ -266,7 +268,7 @@ def cmd_extract(cfg, args):
     for mod in SOURCES.values():
         mod.prepare(cfg, ctx)
     needles = mention_needles(cfg)
-    stats, parsed, unsel, errors = Counter(), {}, {}, set()
+    stats, parsed, unsel, errors = Counter(), {}, {}, {}
 
     # Pass C: mention candidates (not selected by cwd or parent). Reuse what is cheap to reuse first.
     for c in cands:
@@ -295,7 +297,7 @@ def cmd_extract(cfg, args):
             st = parse_candidate(c, ctx)
         except Exception as e:  # keep going; one bad transcript must not stop the run
             print(f"warning: {c['path']}: {e}", file=sys.stderr)
-            errors.add(key)
+            errors[key] = f"{type(e).__name__}: {e}"
             continue
         if st["mention"]:
             sel[key] = "mention"
@@ -334,12 +336,22 @@ def cmd_extract(cfg, args):
                 rec = finalize(c, st, sb, ctx)
             except Exception as e:
                 print(f"warning: {c['path']}: {e}", file=sys.stderr)
-                errors.add(c["key"])
+                errors[c["key"]] = f"{type(e).__name__}: {e}"
                 continue
             n_parsed += 1
         rows.append(rec)
         stats[(c["source"], c["kind"])] += 1
         stats["by_" + sb] += 1
+
+    # A session that failed this run keeps its last good record and outputs, flagged `stale` with the error, so a
+    # transient failure never deletes evidence and is never served as fresh: the next run re-parses it, this run
+    # exits 1 and refresh reports itself incomplete (D36). A new session that failed has nothing to keep.
+    kept = 0
+    for key, err in sorted(errors.items()):
+        pr = prev.get(key)
+        if pr and outputs_exist(pr, ctx["pathhits_dir"], ctx["home"]):
+            rows.append({**pr, "stale": True, "error": err[:300]})
+            kept += 1
 
     # Index, cache of unselected sessions, cleanup of stale outputs.
     rows.sort(key=lambda r: (r["start"] or "", r["source"], r["id"]))
@@ -369,7 +381,7 @@ def cmd_extract(cfg, args):
     print(
         f"re-used {reused}, parsed {n_parsed}; unselected: cached {stats['unselected_cached']}, "
         f"parsed {stats['unselected_parsed']}, skipped by byte prefilter {stats['prefilter_skip']}; "
-        f"errors {len(errors)}"
+        f"errors {len(errors)}" + (f" (last good output kept for {kept})" if kept else "")
     )
     raw_mb = sum(r["raw_size"] for r in rows) / 1048576
     cond = [cfg["home"] / r["condensed_path"] for r in rows if r["condensed_path"]]
@@ -381,4 +393,7 @@ def cmd_extract(cfg, args):
             all_paths.update(json.load(fh)["hits"])
     print(f"pathhits: {len(rows)} files, {len(all_paths)} unique paths")
     print(f"wall {time.time() - t0:.1f} s")
+    if errors:
+        print(f"incomplete: {len(errors)} transcript(s) failed; see the warnings above", file=sys.stderr)
+        return 1
     return 0

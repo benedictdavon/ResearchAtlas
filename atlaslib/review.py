@@ -41,6 +41,19 @@ def condensed_digest(rec, home=None):
     return hashlib.sha256(data).hexdigest()[:SHA_LEN], len(data)
 
 
+def crlf_digest(rec, home=None):
+    """sha of the condensed text with CRLF line endings, or None. Before D37, Windows wrote condensed files with CRLF;
+    a review recorded over that text still covers the same text written with LF (D36)."""
+    path = condensed_file(rec, home)
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if b"\r" in data:
+        return None
+    return hashlib.sha256(data.replace(b"\n", b"\r\n")).hexdigest()[:SHA_LEN]
+
+
 def load_ledger(path):
     """{session key: row}. Missing file = nothing reviewed yet."""
     path = Path(path)
@@ -66,7 +79,7 @@ def pending_sessions(index_rows, ledger, home=None):
         row = ledger.get(session_key(rec))
         if row is None:
             new.append((rec, sha, size, None))
-        elif row.get("sha") != sha:
+        elif row.get("sha") != sha and not (row.get("sha") and row.get("sha") == crlf_digest(rec, home)):
             changed.append((rec, sha, size, row))
     return new, changed
 

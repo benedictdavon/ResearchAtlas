@@ -180,6 +180,12 @@ def cmd_refresh(cfg, args):
     wp = work_paths(cfg)
     rc, out = run_quiet(cmd_extract, cfg, argparse.Namespace(force=False))
     if rc:
+        # No session list on purpose: this output must not be usable as a report for mark-reviewed (D36).
+        print(
+            "INCOMPLETE refresh: extract failed for at least one transcript (warnings on stderr). The last good "
+            "output of each failed session was kept and flagged stale in sessions.jsonl. This is not a review "
+            "report; fix the cause and run refresh again before mark-reviewed."
+        )
         print(out, end="")
         return 1
     index = list(read_jsonl(wp["sessions_index"]))

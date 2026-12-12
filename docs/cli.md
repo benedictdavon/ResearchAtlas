@@ -54,9 +54,12 @@ plus a metadata index. Per-source parsing rules: [transcript-formats.md](transcr
   for paths only), and token or telemetry records.
 - **Path hits:** every kept text and tool output is scanned for absolute paths under `[paths].roots`; per-session
   counts go to `pathhits/` (D17).
-- **Incremental:** a session whose raw file is unchanged (size and mtime) is reused; `--force` re-extracts
-  everything. Unselected sessions are cached, and outputs of sessions no longer selected are removed. An unreadable
-  transcript produces a warning, not a failed run.
+- **Incremental:** a session whose raw file is unchanged (size and mtime) and that was written by the same parser
+  revision with the same extraction settings (`fingerprint`, D36) is reused; `--force` re-extracts everything.
+  Unselected sessions are cached the same way, and outputs of sessions no longer selected are removed.
+- **Failures:** a transcript that cannot be parsed produces a warning and the other sessions are still processed.
+  A session that had been indexed before keeps its last good condensed file and path hits, flagged `stale` with the
+  error in `sessions.jsonl`, and is re-parsed on the next run. The run then exits `1` (D36).
 
 Output (under `work/<project>/`, see [architecture.md](architecture.md#data-files)): `sessions/<source>_<id>.md`,
 `sessions.jsonl`, `pathhits/`, `unselected.jsonl`, and a summary on stdout.
@@ -85,7 +88,10 @@ researchatlas refresh [--no-verify-cited] > work/<project>/refresh_YYYYMMDD.txt
 ```
 
 Runs `extract` and `paths` (their output captured), then prints a report in three parts. It writes no review state;
-save the report, because `mark-reviewed` reads it.
+save the report, because `mark-reviewed` reads it. If `extract` failed for any transcript, `refresh` prints
+`INCOMPLETE refresh: ...` and the extract summary instead of a report, lists no sessions (so the output cannot be
+used with `mark-reviewed --report`) and exits `1` (D36). Sessions with an ambiguous or unverified T3 handoff are
+listed under "Transcript diagnostics" on every run (D35).
 
 1. **Sessions.** Compares the session index with the review ledger (D25). Lists "New sessions (not reviewed)" and
    "Changed since review" as `<source>:<short id>  <start>  <kind>  sha=<12 hex>  <title>`, each followed by its

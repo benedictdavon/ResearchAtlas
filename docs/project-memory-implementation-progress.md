@@ -12,11 +12,11 @@ provider should be able to resume from this page without the original chat. Upda
 | P2 `find --current` | done | opt-in, labelled lines only; legacy output byte-identical (D34) |
 | P3 T3 replay ingestion | done | classifier + Claude/Codex wiring + diagnostics (D35); cache fingerprint shipped with it (D36) |
 | P4 cross-platform paths | done | path_text + Windows probe transport (D37); Windows baseline 61F/1E -> 0 |
-| P5 cache and recovery | pending | |
+| P5 cache and recovery | done | fingerprint, keep-last-good, INCOMPLETE refresh, CRLF review compat, prior-release rollback (D36) |
 | P6 offline evaluation | pending | |
 | P7 optional extensions | not started by design | assessment only |
 
-**Next safe action:** P5 failure recovery (tests in tests/test_cache.py FailureRecoveryTests).
+**Next safe action:** P6 offline evaluation harness (evaluation/project_memory/).
 
 ## Environment
 
@@ -192,3 +192,34 @@ WSL 352 run — the same 3 fail. Baseline was Windows 61 F + 1 E.
 
 Not claimed: the `Operating System` classifier in pyproject.toml still says POSIX until the CI Windows job has run
 (it cannot run without a push, which is out of scope).
+
+## P5 — cache correctness, recovery, upgrade and rollback (D36)
+
+The fingerprint itself shipped with P3. This milestone adds recovery and rehearsals.
+
+Files: `atlaslib/extract.py` (errors keep the last good record and files flagged `stale` + `error`; a stale record
+is never fresh; exit 1 on any failed transcript), `atlaslib/refresh.py` (`INCOMPLETE refresh` with no session
+lines), `atlaslib/review.py` (`crlf_digest`: a review over CRLF text still covers the same LF text), cli.md,
+architecture.md (one writer per home), refresh-guide.md (upgrade/rollback, INCOMPLETE symptom), D36, changelog.
+
+Tests: `tests/test_cache.py` (21): parser upgrade re-parses an unchanged transcript (R2-damaged cache replaced
+without `--force`), revision bump alone, unchanged second run reuses everything incl. the negative cache, config
+change selects an old negative result and drops an old mention match, limit change, deterministic secret-free
+fingerprint independent of the home location, unchanged review survives a re-parse; cold = warm = forced outputs;
+parser exception keeps last good output, INCOMPLETE report, recovery; new-session error exits 1; interrupted write
+keeps the previous file and record (flagged), cleans temps, recovers; stale record never reused; partial transcript
+line and corrupted index line; sources, topic pages and handovers byte-identical; old-format cache and empty cache
+upgrade identically, rollback copy untouched; real report cycle (stale report keeps changed content pending, fresh
+review clears it), invalid selections leave the ledger unchanged, same 8-char prefix across Claude and Codex keeps
+full identity without duplicates; the prior release (git archive 488ee3d) answers `find` from the untouched
+baseline copy; CRLF-era review survives the LF upgrade.
+
+Defect found by the rollback rehearsal: on Windows the prior release wrote CRLF condensed files, so after the D37
+LF change every reviewed session reappeared as "changed" (−1 byte per line). Fixed with `crlf_digest`; a real text
+change is still a change (tested).
+
+Results: Windows 358 run, OK, 1 skip (WinError 1314). WSL 358 run, OK. Ruff check clean; format clean except the
+pre-existing plan doc.
+
+Limits: no lock against concurrent writers (documented single-writer rule); the rollback test skips with a reason
+when the prior commit is absent (shallow clone).

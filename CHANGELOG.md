@@ -39,6 +39,9 @@ All notable changes to this project are documented here. The format follows
   and reports paths of the other OS as `unreachable` instead of checking them. Redirected output is UTF-8, generated
   files are LF and listings sort the same on every host. The demo runs on Windows. With only POSIX roots, harvesting
   behaves exactly as before (D37).
+- A transcript that fails to parse no longer deletes the session's last good condensed file and path hits. They
+  are kept and flagged stale, `extract` exits 1 and `refresh` prints `INCOMPLETE` instead of a report that
+  `mark-reviewed` could use (D36).
 - `find --ranked` no longer hides that the atlas lacks what was asked for. It names query words that occur nowhere
   (`Not in the atlas: ...`), says when no single result holds every word, and labels each hit with the words it
   lacks (D32). The default mode and the ranking itself are unchanged.

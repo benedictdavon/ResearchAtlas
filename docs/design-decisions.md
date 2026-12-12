@@ -353,6 +353,15 @@ the original project.
   16-hex `fingerprint` stored on every `sessions.jsonl` and `unselected.jsonl` row. A missing or different
   fingerprint means re-parse. The atlas home and work/knowledge folders are not part of it. Review status is
   untouched: an unchanged condensed file keeps its digest and its review; changed text becomes pending.
+- **Failure recovery (same decision):** a transcript that fails to parse no longer disappears from the index with its
+  outputs deleted. A previously indexed session keeps its last good record and files, flagged `stale` with the error,
+  and a stale record is never reused as fresh. `extract` exits 1, and `refresh` then prints `INCOMPLETE` with no
+  session lines, so a failed run can never be used as a review report.
+- **Line endings:** a review recorded over a CRLF condensed file (Windows before D37) still matches the same text
+  written with LF, so the D37 line-ending change does not reopen unchanged reviews. Found by rehearsing a rollback
+  against the prior release on Windows.
+- **Rehearsed:** cold, warm and forced runs give identical outputs; an old-format cache and an empty cache upgrade to
+  the same index; the prior release (488ee3d) still answers `find` from an untouched baseline copy.
 
 ### D37 — Paths are interpreted by their own flavor; verification is bounded on every host
 - **Why:** on native Windows, 61 test records failed and one errored (findings §4). Three were functional:
