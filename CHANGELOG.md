@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Working memory for multi-agent and cross-provider continuation: a `CURRENT_STATE.md` page and one
+  `handovers/<task-id>.md` per task in the knowledge folder, with ownership, merge and staleness rules
+  (docs/working-memory.md), templates (docs/templates/working-memory/) and a filled synthetic example in the demo.
+  `researchatlas state` checks these pages read-only and reports stale reads, missing or orphan handovers, project
+  mismatches, finished tasks still listed as active, unsupported completions and the last observation of running
+  jobs (D33). The curator prompts describe the coordinator's merge.
 - `find --per-session N` shows up to N matching messages per transcript, and experimental `find --ranked` ranks
   knowledge sections and session messages with BM25 instead of requiring every word (D30). Defaults are unchanged.
 - LongMemEval Phase 3 evaluation harness (`evaluation/longmemeval/phase3.py`): context-allocation policies, a

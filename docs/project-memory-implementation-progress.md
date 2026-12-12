@@ -8,7 +8,7 @@ provider should be able to resume from this page without the original chat. Upda
 | Phase | State | Notes |
 |---|---|---|
 | P0 baseline | done | R1–R4 reproduced; legacy CLI output frozen in `tests/golden/legacy_cli.txt` |
-| P1 working memory | pending | |
+| P1 working memory | done | convention, templates, demo example, `researchatlas state` (D33) |
 | P2 `find --current` | pending | |
 | P3 T3 replay ingestion | pending | |
 | P4 cross-platform paths | pending | |
@@ -16,7 +16,7 @@ provider should be able to resume from this page without the original chat. Upda
 | P6 offline evaluation | pending | |
 | P7 optional extensions | not started by design | assessment only |
 
-**Next safe action:** start P1.
+**Next safe action:** start P2.
 
 ## Environment
 
@@ -72,3 +72,29 @@ Legacy control: `tests/test_legacy_snapshots.py` compares default `find`, `--ran
 `--limit 1`, a no-match query, a ranked absent-word warning and a twice-run `mark-reviewed` with
 `tests/golden/legacy_cli.txt`, written on WSL before any production change. Passes on both hosts. Only the temp root
 and the host separator in relative file labels are normalised.
+
+## P1 — working memory (D33)
+
+Files: `docs/working-memory.md` (ownership, update timing, evidence, staleness, conflicts, parallel workers, resume,
+archive, agent-instruction example), `docs/templates/working-memory/` (INDEX, CURRENT_STATE, decisions,
+architecture, failures, experiments, open_questions, handovers/task-id), `examples/demo/knowledge/`
+(CURRENT_STATE.md, handovers/exp014-cnn-site.md, open_questions.md, decisions.md in heading-per-decision form),
+`atlaslib/state.py` + `state` subcommand, prompts (initial-build, incremental-update), getting-started pointer
+example, cli.md, knowledge-format.md, D33, roadmap, changelog. Demo now copies `handovers/` and runs `state`.
+
+Decision: a small read-only `state` checker instead of documentation only, because the plan's P1 acceptance rows
+("stale or wrong worktree cannot silently replace the state", "interrupted job results in a status check", "false
+completion stays unverified") need a mechanical signal; prose alone gives none. It writes nothing and builds handover
+paths only from ids matching `[a-z0-9][a-z0-9-]{0,39}`.
+
+Tests: `tests/test_working_memory.py` (20): cold start from the example, index links and budget, template fields,
+task-id rule, two workers at revision 12 (stale-read flagged, both tasks survive), idempotent re-merge, wrong
+project (flagged, byte-identical tree), missing/orphan handovers, last observation of a job, false completion,
+cancelled-but-active, closed-but-open, bad id with `../`, duplicate, bad status, owner mismatch, missing fields,
+fences, over-budget, `--check` exit code, handovers outside `find` and cited paths.
+
+Results: Windows 258 run, failure set identical to baseline (61 F, 1 E); WSL 258 OK; ruff check clean; format clean
+except the pre-existing plan doc.
+
+Limit: the merge in the two-worker test is the documented procedure applied by a test helper; whether an agent
+follows it is a P6 question.

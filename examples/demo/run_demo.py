@@ -244,6 +244,8 @@ def install_knowledge(home):
     dest.mkdir(parents=True)
     for md in sorted((HERE / "knowledge").glob("*.md")):
         shutil.copy(md, dest / md.name)
+    # Working memory (docs/working-memory.md): one handover per active task, outside search and cited-path scans.
+    shutil.copytree(HERE / "knowledge" / "handovers", dest / "handovers")
     return dest
 
 
@@ -293,7 +295,8 @@ def main():
         run(home, "refresh", stdout=report)
         run(home, "mark-reviewed", "--report", str(report), "--note", "initial knowledge base")
 
-        heading("3. A new agent session asks where the labels are")
+        heading("3. A new agent session starts: it checks the working state, then asks where the labels are")
+        run(home, "state")
         run(home, "find", "labels")
 
         heading("4. A week later: the raw recordings move to the archive share, and a new session records it")

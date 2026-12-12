@@ -9,6 +9,7 @@ Subcommands (see docs/cli.md):
             feedback in them, broken cited paths and new uncited paths. Writes no review state
   mark-reviewed  record sessions as covered by knowledge/ in the review ledger (D25)
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
+  state     check the working-memory pages (CURRENT_STATE.md, handovers/); read-only (D33)
 
 Stdlib only; Python 3.11+. The atlas home holds config.toml, work/ and the knowledge base: $RESEARCHATLAS_HOME,
 else the source checkout when run from one, else ~/.researchatlas.
@@ -27,6 +28,7 @@ from atlaslib.find import cmd_find
 from atlaslib.paths import cmd_paths
 from atlaslib.refresh import cmd_refresh
 from atlaslib.review import cmd_mark_reviewed
+from atlaslib.state import cmd_state
 
 
 def cmd_init(args):
@@ -112,6 +114,12 @@ def main(argv=None):
         "for them; paths still need every word (docs/cli.md, find; D30)",
     )
     p.set_defaults(func=cmd_find)
+
+    p = sub.add_parser(
+        "state", help="check CURRENT_STATE.md and handovers/ in knowledge/ and print warnings; read-only (D33)"
+    )
+    p.add_argument("--check", action="store_true", help="exit 1 when there are warnings")
+    p.set_defaults(func=cmd_state)
 
     args = ap.parse_args(argv)
     if args.cmd == "init":

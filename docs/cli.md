@@ -23,6 +23,7 @@ id). Commands never modify anything outside the atlas home.
 | [`refresh`](#refresh) | `extract` + `paths`, then report what the knowledge base needs to catch up on |
 | [`mark-reviewed`](#mark-reviewed) | Record sessions as covered by the knowledge base |
 | [`find`](#find) | Search knowledge, verified paths and condensed sessions |
+| [`state`](#state) | Check the working-memory pages (`CURRENT_STATE.md`, `handovers/`) |
 | [`import-copilot`](#import-copilot) | Install VS Code Chat logs uploaded from a client PC |
 
 ## `init`
@@ -145,6 +146,25 @@ Two experimental options change the knowledge and session groups (D30). Without 
 - `--per-session 1` (the default) uses the legacy search, which also counts the header block above a transcript's
   first message; `--per-session 2` or more skips it. A transcript that matches only in its header therefore shows up
   at 1 and not at 2.
+
+## `state`
+
+```
+researchatlas state [--check]
+```
+
+Reads `knowledge/CURRENT_STATE.md` and `knowledge/handovers/*.md` ([working-memory.md](working-memory.md), D33) and
+prints the revision, objective, blocker, next safe action, each active task with its status and last check time,
+the startup reading size, and warnings: missing fields, invalid task ids or statuses, tasks without a handover and
+open handovers without a task, a handover or state page for another project, a handover written against an older
+state revision (`stale-read`), finished tasks still listed as active, `verified` without a cited artifact, and an
+`INDEX.md` plus `CURRENT_STATE.md` above 8,000 characters. A `running` or `waiting` task is printed as a
+`last-observation` note with its job identity: verify it before acting. The check is lexical; it does not open cited
+artifacts or contact a job runner.
+
+Writes nothing. Exit `0`, also when there is no `CURRENT_STATE.md` (working memory is optional); with `--check`,
+exit `1` when there are warnings. Handover pages sit in a subfolder, so `find` and `refresh`'s cited-path check, which
+read only top-level `knowledge/*.md`, never include them.
 
 ## `import-copilot`
 

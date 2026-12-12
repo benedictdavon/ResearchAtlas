@@ -19,9 +19,13 @@ session context and tends to be skipped.
 | `decisions.md` | Accepted and rejected hypotheses, baselines and rules, dated, with superseded markers |
 | `recipes.md` | Short loaders for the main datasets. Each code block was run read-only before it was added and says which interpreter to use (D27) |
 | `open_questions.md` | §1 questions for the user, §3 conflicts between sources; other sections as the project needs |
+| `CURRENT_STATE.md` | Working memory (optional): objective, constraints, active tasks, blockers, next safe action. One coordinator writes it ([working-memory.md](working-memory.md)) |
+| `handovers/<task-id>.md` | Working memory (optional): one page per task, written only by its owner. Outside `find` and cited-path checks |
+| `architecture.md` | Optional: verified current structure agents keep needing |
+| `failures.md` | Optional: failures seen across several runs and how to avoid them; a one-off failure stays in its experiment entry |
 
 A small project can keep all experiments in `experiments.md`; split into track files when entries for one topic
-start to scatter.
+start to scatter. Templates for every file: [templates/working-memory/](templates/working-memory/).
 
 ## Entries
 

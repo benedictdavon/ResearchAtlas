@@ -288,3 +288,19 @@ the original project.
   all-words rule (loses D30's recall gains).
 - **Status:** active for `--ranked`. Ranked mode stays experimental (D30).
 
+### D33 — Working memory: a coordinator-owned state page and owner-written task handovers
+- **Why:** a T3 provider switch, a model switch or a new thread can omit or replay history. In an isolated test of
+  T3's handover selection, a seed and split stated early were dropped from a 100-message thread, and a short
+  checkpoint kept them ([findings](project-memory-findings.md) §1). Durable knowledge pages say what is known, not
+  what is in flight, who owns it or what the next safe step is.
+- **Decision:** `knowledge/CURRENT_STATE.md` (one page, written only by the designated coordinator) and
+  `knowledge/handovers/<task-id>.md` (one page per task, written only by its owner), as `Key: value` lines with a
+  fixed status vocabulary in which only `verified` means the acceptance checks were observed. A single writer per
+  file is the concurrency control; the `Revision` field detects, and does not prevent, a stale merge. Handovers
+  live in a subfolder, so `find` and cited-path checks (top-level `*.md` only) never include them. `researchatlas
+  state` is a read-only lexical check; nothing in the CLI writes these pages. Rules: [working-memory.md](working-memory.md).
+- **Alternatives:** a lock file or write service (no observed collision with one coordinator; roadmap); a SQLite task
+  table (D3); recursive search over handovers (would mix private in-flight notes into answers); generating the
+  state page from transcripts (would turn old "running" observations into current facts).
+- **Limits:** the check cannot see whether a job is alive, whether a cited artifact supports a claim, or whether an
+  agent followed the procedure; the last is measured separately (P6).

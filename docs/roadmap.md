@@ -17,6 +17,7 @@ trigger actually happens, and the decision is recorded in [design-decisions.md](
 | **Codex native memories** | Use Codex's own `memories/` feature as a cache | It proves useful alongside the atlas |
 | **More Copilot Chat workspaces** | Chat history of further client workspaces | Questions about work done there; add another `--root` to the uploader or a `chat_dirs` entry (refresh-guide.md step 0) |
 | **Incremental Copilot upload** | Transfer only changed chat logs | Full-snapshot uploads (D24) become too slow or large |
+| **Shared write service / locking for working memory** | Several writers update `CURRENT_STATE.md` safely | Measured collisions persist with one designated coordinator (D33) |
 | **Compaction history scanning** | Harvest paths from Codex `compacted.replacement_history` / `retained_context` | Path-recall audits show meaningful misses there (transcript-formats.md, "Path harvesting") |
 
 Principle (D2): every component must fix a limit that was actually observed in use. What the current design has and
@@ -29,3 +30,5 @@ hasn't been tried on is in [background.md](background.md#not-yet-tested).
   read.
 - **Client-side Copilot uploader** (D24): `tools/copilot_sync.py` + `researchatlas import-copilot`.
 - **Per-session review ledger** (D25), **section-aware `find`** (D26).
+- **Working memory** (D33): `CURRENT_STATE.md`, task handovers and `researchatlas state`. Trigger: provider and model
+  switches dropped early constraints (project-memory-findings.md §1).
