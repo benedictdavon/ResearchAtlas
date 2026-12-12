@@ -13,7 +13,7 @@ from evaluation.memorycode import __main__ as mc
 
 from .baseline import DATA, ROOT, A, L, M, sha
 from .report import compare
-from .screen import ORDERED, PAIRS
+from .screen import ORDERED, PAIRS, QA
 
 
 def usage(files):
@@ -62,7 +62,7 @@ def audit(out):
         raise ValueError("screen drift")
     jobs = read(out / "jobs.json")
     results = {}
-    for p, (left, right) in (ORDERED if cfg.get("work_org") else PAIRS).items():
+    for p, (left, right) in (QA if cfg.get("qa") else ORDERED if cfg.get("work_org") else PAIRS).items():
         suite = p.parent.name
         tasks = defaultdict(dict)
         totals = {}
