@@ -13,10 +13,10 @@ provider should be able to resume from this page without the original chat. Upda
 | P3 T3 replay ingestion | done | classifier + Claude/Codex wiring + diagnostics (D35); cache fingerprint shipped with it (D36) |
 | P4 cross-platform paths | done | path_text + Windows probe transport (D37); Windows baseline 61F/1E -> 0 |
 | P5 cache and recovery | done | fingerprint, keep-last-good, INCOMPLETE refresh, CRLF review compat, prior-release rollback (D36) |
-| P6 offline evaluation | pending | |
-| P7 optional extensions | not started by design | assessment only |
+| P6 offline evaluation | done | 12 scenarios x 6 arms, dev + held-out, both hosts; report docs/project-memory-evaluation.md |
+| P7 optional extensions | assessed, none built | evidence table in the evaluation report; triggers in roadmap.md |
 
-**Next safe action:** P6 offline evaluation harness (evaluation/project_memory/).
+**Next safe action:** final skeptical review and full checks on both hosts.
 
 ## Environment
 
@@ -223,3 +223,32 @@ pre-existing plan doc.
 
 Limits: no lock against concurrent writers (documented single-writer rule); the rollback test skips with a reason
 when the prior commit is absent (shallow clone).
+
+## P6 — offline evaluation
+
+Files: `evaluation/project_memory/` (`scenarios.py` 12 generators, `harness.py` world/arms/scorer, `__main__.py`,
+`perf.py` extraction benchmark, `test_project_memory.py` 11 checks, `PROTOCOL.md`), report
+`docs/project-memory-evaluation.md`. Freeze: `95dd381` (+ wording `23b315e`) before any held-out case was run.
+
+Commands (results in gitignored `work/project-memory/`):
+
+```sh
+python -B -m unittest evaluation.project_memory.test_project_memory            # 11 OK on both hosts
+python -B -m evaluation.project_memory --split {dev,holdout} --reader {snippets,open-section} --out work/project-memory/<host>-<split>-<reader>.json
+python -B -m evaluation.project_memory.perf --sessions 200 --repeat 3 --out work/project-memory/<host>-perf.json
+```
+
+Held-out passes (WSL, snippets / open-section): A 2/2, B 3/5, C 5/7, D1 6/7, D2 9/11, D 11/12. Windows: B 4/6,
+C 6/8, D1 7/8 (prior release skips the sibling session in scenario 11 because its byte prefilter never matches a
+JSON-escaped Windows root), others equal. Dev and held-out pass patterns are identical on both hosts.
+
+Decisions (pre-registered rules): keep C over B (+2); `find --current` does not meet +2 (D1 vs C: +1 / +0), so it is
+labelled experimental in cli.md, the CLI help, D34 and every agent-instruction example; keep D2's fixes.
+
+Dev-phase harness fixes (all before the freeze, listed in PROTOCOL.md): scenario 01 current thread, scenario 04
+label and query, the open-section reader policy, scenario 08 query, scenario 09 split variation. Found by reading
+dev contexts and by the harness's own split-separation and query-leakage tests.
+
+Measurement caveat found and handled: the four-arm harness runs the prior release from a /tmp export and the current
+code from the checkout, which on WSL (/mnt/c) inflates the current code's start-up; `perf.py` runs both from one
+temp folder. Equal-footing result: 1–12% slower extraction, 8–9% less condensed text.

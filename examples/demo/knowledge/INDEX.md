@@ -17,6 +17,6 @@ guessing paths or asking the user.
 - Evaluation split: `BS/data/splits/site_folds.json` ✓ 2026-03-16 (leave one site out)
 
 Abbreviations: `BS` = the birdsong repo, `ARCH` = the archive share (see `config.toml`).
-Task handovers: `handovers/<task-id>.md` (open only your own). Search: `researchatlas find <words>`;
-the decision that applies now: `researchatlas find --current <words>`. Working state: `researchatlas state`.
+Task handovers: `handovers/<task-id>.md` (open only your own). Search: `researchatlas find <words>`, then open
+the section (experimental: `researchatlas find --current <words>`). Working state: `researchatlas state`.
 Paths marked ✓ were verified on disk on that date; `refresh` re-checks them.

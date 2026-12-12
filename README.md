@@ -95,6 +95,8 @@ flowchart LR
    frequently used new paths. An agent applies the report, then **`mark-reviewed`** records the covered sessions in
    a review ledger.
 5. **`find`** gives agents one search over knowledge sections, verified paths and condensed sessions.
+6. Optional **working memory** for work that moves between agents, models or providers: a coordinator-owned
+   `CURRENT_STATE.md` and one handover per task, checked by **`state`** ([docs/working-memory.md](docs/working-memory.md)).
 
 The deterministic steps use no LLM, and everything is plain Markdown and JSONL: no database, no service, no
 dependencies.
@@ -109,7 +111,9 @@ dependencies.
   review shows up again, and `mark-reviewed` only accepts sessions listed in the report you worked from.
 - **Self-correcting.** `refresh` flags sessions that consulted the atlas and then called something in it wrong or
   stale, so those get reviewed first.
-- **Every choice is documented.** 29 numbered [design decisions](docs/design-decisions.md) record the alternatives
+- **Replay is not new evidence.** History that T3 Code carries into a new provider thread is separated from the
+  user's new message, so a correction survives and repeated history is not indexed again (D35).
+- **Every choice is documented.** 37 numbered [design decisions](docs/design-decisions.md) record the alternatives
   and the reasons, and the code cites them.
 
 ## Installation and usage
@@ -123,6 +127,7 @@ $EDITOR ~/.researchatlas/config.toml      # transcript locations, project roots,
 researchatlas extract                     # condense + index matching sessions into work/
 researchatlas paths                       # verify harvested paths → work/<project>/paths.jsonl
 researchatlas find "dataset" "train"      # search (all words in one section / path / message)
+researchatlas state                       # optional working memory: current state and task handovers
 ```
 
 Working from a clone instead? `python atlas.py <command>` runs the same CLI, and the checkout itself is the atlas
@@ -222,15 +227,17 @@ project shapes. [Background and scope](docs/background.md) says what it assumes 
 | [CLI](docs/cli.md) · [Configuration](docs/configuration.md) · [Knowledge format](docs/knowledge-format.md) | Reference for commands, `config.toml` and the knowledge files |
 | [Transcript formats](docs/transcript-formats.md) | How Codex, Claude Code and Copilot store sessions, and how each is parsed |
 | [Background and scope](docs/background.md) | Why it exists, what it assumes, what hasn't been tested |
-| [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Roadmap](docs/roadmap.md) | Internals, D1–D29 with alternatives and reasons, deferred features |
+| [Working memory](docs/working-memory.md) | Current state and task handovers for multi-agent and cross-provider work |
+| [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Roadmap](docs/roadmap.md) | Internals, D1–D37 with alternatives and reasons, deferred features |
 | [Benchmark](docs/benchmark.md) | The full evaluation: setup, results, cost, limitations |
+| [Project memory evaluation](docs/project-memory-evaluation.md) | Offline four-arm comparison of the working-memory, current-lookup and ingestion changes |
 | [Agent prompts](docs/prompts/) | Building the first knowledge base and applying refresh reports |
 
 ## Development
 
 ```bash
 pip install -e . ruff==0.17.4
-python -m unittest discover -s tests      # ~200 tests on synthetic transcripts, about a second
+python -m unittest discover -s tests      # ~360 tests on synthetic transcripts, a few seconds
 ruff check . && ruff format --check .
 ```
 
@@ -239,7 +246,7 @@ guidelines and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 | Path | What |
 |---|---|
-| `atlaslib/` | CLI and library: `sources/` (Codex, Claude Code, Copilot parsers), `extract`, `paths`, `refresh`, `review`, `find` |
+| `atlaslib/` | CLI and library: `sources/` (Codex, Claude Code, Copilot parsers, T3 handoffs), `extract`, `paths`, `path_text`, `refresh`, `review`, `find`, `state` |
 | `tools/copilot_sync.py` | Client-side Copilot chat uploader |
 | `examples/demo/` | End-to-end demo on a fictional project |
 | `tests/` | Unit tests and a demo smoke test, synthetic data only |

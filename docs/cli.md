@@ -159,7 +159,7 @@ Two experimental options change the knowledge and session groups (D30). Without 
   first message; `--per-session 2` or more skips it. A transcript that matches only in its header therefore shows up
   at 1 and not at 2.
 
-### `find --current`
+### `find --current` (experimental)
 
 Answers "which decision applies now?" from entries the knowledge files explicitly label (D34,
 [knowledge-format.md](knowledge-format.md#status-labels)). Ordinary `find` can still lead with superseded material,
@@ -180,7 +180,9 @@ line and limited by `--limit`:
 
 Without a group-1 answer it says `No declared current entry matches every word` and points to ordinary `find`.
 `--current` cannot be combined with `--ranked` or `--per-session N` (N ≠ 1), and `--limit` must be at least 1
-(exit 2). It writes nothing. Open the section before applying a decision.
+(exit 2). It writes nothing. Open the section before applying a decision. It stays experimental: in the offline
+evaluation it helped only agents that read search output without opening the section
+([project-memory-evaluation.md](project-memory-evaluation.md)).
 
 ## `state`
 

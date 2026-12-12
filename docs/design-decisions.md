@@ -319,8 +319,10 @@ the original project.
   count or provider.
 - **Alternatives:** demoting `Superseded` lines in the default ranking (changes D26/D30 output that evaluations and
   agents depend on); inferring status from dates or "superseded by" prose (guesses); a status database (D3).
-- **Status:** opt-in. Default, ranked and multi-hit `find` are byte-identical
-  (tests/test_legacy_snapshots.py). It does not detect two differently worded headings that describe one decision;
+- **Status:** opt-in and experimental. Default, ranked and multi-hit `find` are byte-identical
+  (tests/test_legacy_snapshots.py). In the offline evaluation it added one held-out pass for agents that read only
+  search output and none for agents that open the top section, short of the pre-registered two
+  ([project-memory-evaluation.md](project-memory-evaluation.md)); promotion waits for a live trial. It does not detect two differently worded headings that describe one decision;
   several answers trigger a note instead.
 
 ### D35 — Separate T3 Code handoff replay from fresh user text before anything else reads it

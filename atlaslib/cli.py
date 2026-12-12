@@ -129,8 +129,8 @@ def main(argv=None):
     p.add_argument(
         "--current",
         action="store_true",
-        help="show only decisions explicitly labelled Current in knowledge/*.md; conflicts and matches that rely on "
-        "historical lines are reported separately (docs/cli.md, find --current; D34)",
+        help="experimental: show only decisions explicitly labelled Current in knowledge/*.md; conflicts and "
+        "matches that rely on historical lines are reported separately (docs/cli.md, find --current; D34)",
     )
     p.set_defaults(func=cmd_find)
 

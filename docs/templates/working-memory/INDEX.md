@@ -17,5 +17,6 @@ Task handovers are in `handovers/<task-id>.md`; open only the one you are assign
 - <main dataset>: `<ABBR>/<path>` ✓ <date>
 
 Abbreviations: `<ABBR>` = <what it stands for> (see `config.toml`).
-Search: `researchatlas find <words>`; for the decision that applies now: `researchatlas find --current <words>`.
+Search: `researchatlas find <words>` and open the section before applying a decision
+(experimental: `researchatlas find --current <words>` lists only labelled current entries).
 Check working state: `researchatlas state`.
