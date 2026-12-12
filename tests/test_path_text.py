@@ -165,6 +165,31 @@ class HarvestTests(unittest.TestCase):
         self.assertTrue(hasattr(rx, "pattern"))  # a compiled re.Pattern, as before D37
 
 
+class BacktrackingTests(unittest.TestCase):
+    """Escaped text can hold long runs of backslashes; matching must stay linear (found in the final review)."""
+
+    def test_long_separator_runs_without_a_closing_quote(self):
+        bs = chr(92)
+        for roots, prefix in (
+            (["C:" + bs + "lab"], "C:" + bs + "lab"),
+            (["//srv/share"], bs * 2 + "srv" + bs + "share"),
+        ):
+            rx = path_regex(roots)
+            for text in (
+                '"' + prefix + bs * 5000 + "x",
+                "'" + prefix + (bs + "/") * 2500 + "x",
+                prefix + bs * 5000 + "x",
+            ):
+                t0 = time.perf_counter()
+                list(rx.finditer(text))
+                self.assertLess(time.perf_counter() - t0, 1.0, (roots, text[:20]))
+
+    def test_separator_runs_still_parse(self):
+        bs = chr(92)
+        self.assertEqual(harvest("C:" + bs * 4 + "lab" + bs * 4 + "x.csv", ["C:" + bs + "lab"]), {"C:/lab/x.csv": 1})
+        self.assertEqual(harvest('"C:' + bs + "lab" + bs + bs + 'x y.csv"', ["C:" + bs + "lab"]), {"C:/lab/x y.csv": 1})
+
+
 class SelectionAndPrefilterTests(TempAtlasCase):
     def test_excluded_subdirectory_wins(self):
         cfg, _ = make_config(self.tmp / "w", roots=("C:\\lab",), cwd_also=(), exclude_cwd=("C:\\lab\\exclude",))

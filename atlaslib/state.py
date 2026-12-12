@@ -27,7 +27,7 @@ HANDOVER_REQUIRED = (
     "Acceptance",
 )
 BUDGET_CHARS = 8000  # INDEX.md + CURRENT_STATE.md; roughly 2,000 tokens (docs/working-memory.md)
-FIELD_RE = re.compile(r"^([A-Z][A-Za-z ]{0,40}?):\s*(.*?)\s*$")
+FIELD_RE = re.compile(r"^([A-Z][A-Za-z ]{0,40}?):(.*)$")  # value stripped by the caller: linear on long lines
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot):[^\]\s]+[^\]]*\]")
 OWNER_RE = re.compile(r"\bowner\s+([^,\s]+)")
@@ -46,7 +46,7 @@ def parse_fields(text):
             continue
         fm = FIELD_RE.match(line)
         if fm:
-            out.append((n, fm.group(1), fm.group(2)))
+            out.append((n, fm.group(1), fm.group(2).strip()))
         elif out and line[:1] in (" ", "\t") and line.strip():
             n0, key, value = out[-1]
             out[-1] = (n0, key, value + " " + line.strip())

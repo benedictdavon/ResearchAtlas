@@ -261,6 +261,14 @@ class StateAcceptanceTests(StateCase):
         fields = parse_fields("Project: a\n```\nProject: b\n```\n~~~\nStatus: x\n~~~\nOwner: c\n")
         self.assertEqual([(k, v) for _, k, v in fields], [("Project", "a"), ("Owner", "c")])
 
+    def test_long_lines_parse_in_linear_time(self):
+        import time
+
+        t0 = time.perf_counter()
+        fields = parse_fields("Objective: a" + " " * 50_000 + "b\nOwner:   worker-1   \n")
+        self.assertLess(time.perf_counter() - t0, 1.0)
+        self.assertEqual(fields[1][1:], ("Owner", "worker-1"))
+
     def test_over_budget_state_is_flagged(self):
         self.write("INDEX.md", "# x\n" + "filler line\n" * 800)
         _, issues = check_state(self.kdir, project="demo-lab")

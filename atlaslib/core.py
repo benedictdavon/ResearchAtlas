@@ -208,11 +208,13 @@ def _posix_regex(roots):
     return re.compile(PATH_RE_TMPL.replace("{root}", "(?:" + alts + ")"))
 
 
-# Windows and UNC paths (D37). A separator is `\`, `/`, or a JSON-escaped `\\`; nothing else in an escape is a
-# separator. Unquoted names stop at whitespace and at the POSIX stop characters (a ':' after the drive is never part of
-# a Windows name, so "file.py:12:" suffixes end the path). A path in double or single quotes runs to the matching
-# quote, so names with spaces survive and the next shell argument is never taken.
-WIN_SEP = r"(?:\\\\|\\|/)"
+# Windows and UNC paths (D37). A separator is a run of `\` and `/` (one slash, or backslashes escaped once or more);
+# nothing else in an escape is a separator. Unquoted names stop at whitespace and at the POSIX stop characters (a ':'
+# after the drive is never part of a Windows name, so "file.py:12:" suffixes end the path). A path in double or single
+# quotes runs to the matching quote, so names with spaces survive and the next shell argument is never taken.
+# Every repetition is a maximal separator run followed by at least one name character, so a run of backslashes can be
+# split only one way: matching stays linear even when a quote never closes (a backtracking blow-up was found in review).
+WIN_SEP = r"[\\/]+"
 WIN_STOP = "\\s\"'`<>|,;:{}\\[\\]*?$\\\\/"
 WIN_NAME = r"(?:[^" + WIN_STOP + r"()]|\([^" + WIN_STOP + r"()]*\))"
 WIN_START = r"(?:(?<![\w.\-/\\:])|(?<=\\[ntr]))"
@@ -224,7 +226,7 @@ def _win_root_pattern(root):
     letter case."""
     disp = path_text.normalize(root).rstrip("/")
     if path_text.flavor(root) == path_text.UNC:
-        head, comps = r"(?:\\\\\\\\|\\\\|//)", disp[2:].split("/")
+        head, comps = r"[\\/]{2,}", disp[2:].split("/")
         body = WIN_SEP.join(re.escape(c) for c in comps)
         return "(?i:" + head + body + ")"
     comps = [c for c in disp.split("/")[1:] if c]
@@ -255,10 +257,10 @@ class PathPattern:
         root = "(?:" + alts + ")"
         tail = r"(?=[\\/]|[^\w.\-]|$)"
         quoted = [
-            r"(?<=" + q + r")" + root + r"(?:" + WIN_SEP + r"[^" + q + r"\r\n<>|*?:\\/]*)*(?=" + q + r")"
+            r"(?<=" + q + r")" + root + r"(?:" + WIN_SEP + r"[^" + q + r"\r\n<>|*?:\\/]+)*" + r"[\\/]*(?=" + q + r")"
             for q in ('"', "'")
         ]
-        unquoted = WIN_START + root + tail + r"(?:" + WIN_SEP + WIN_NAME + r"*)*"
+        unquoted = WIN_START + root + tail + r"(?:" + WIN_SEP + WIN_NAME + r"+)*" + r"[\\/]*"
         self.win = re.compile("|".join(quoted + [unquoted]))
 
     def finditer(self, text):

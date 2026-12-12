@@ -16,7 +16,9 @@ provider should be able to resume from this page without the original chat. Upda
 | P6 offline evaluation | done | 12 scenarios x 6 arms, dev + held-out, both hosts; report docs/project-memory-evaluation.md |
 | P7 optional extensions | assessed, none built | evidence table in the evaluation report; triggers in roadmap.md |
 
-**Next safe action:** final skeptical review and full checks on both hosts.
+| Final review | done | 2 linear-time regex fixes + adversarial tests; see Final review below |
+
+**Next safe action:** human review of the branch, then the authorized live trial in [the evaluation report](project-memory-evaluation.md#live-trial-prepared-pending-authorization). Nothing is pushed.
 
 ## Environment
 
@@ -27,6 +29,7 @@ provider should be able to resume from this page without the original chat. Upda
   (`work/phase4/logs/steps.log`: "pilots complete", 2026-12-11 17:35), so `atlaslib/` could be changed.
 - Native Windows 11: Python 3.12.9 (miniconda). Ubuntu WSL 2: Python 3.14.4. Ruff pinned at 0.17.4 (installed in a
   scratch venv; the global ruff on PATH is 0.15.17 and must not be used for the checks).
+- Python 3.11.4 (`py -3.11`) is also installed on Windows and is used to check the minimum supported version.
 
 ## P0 — baseline
 
@@ -252,3 +255,30 @@ dev contexts and by the harness's own split-separation and query-leakage tests.
 Measurement caveat found and handled: the four-arm harness runs the prior release from a /tmp export and the current
 code from the checkout, which on WSL (/mnt/c) inflates the current code's start-up; `perf.py` runs both from one
 temp folder. Equal-footing result: 1–12% slower extraction, 8–9% less condensed text.
+
+## Final review
+
+Own review (skeptical-maintainer pass), with each finding reproduced before fixing:
+
+| Finding | Evidence | Fix | Test |
+|---|---|---|---|
+| Quoted Windows-path regex backtracked exponentially on a long run of backslashes without a closing quote (deeply escaped tool output could hang `extract`) | 1.8 ms at 20 backslashes, 12 ms at 24, test with 5,000 killed by a 120 s timeout | separators are one maximal `[\/]+` run and every repetition needs a name character, so the split is unique | `BacktrackingTests` (5,000-character runs < 1 s, separator runs still parse) |
+| `state` field regex `(.*?)\s*$` quadratic on long lines | 0.14 s / 0.61 s / 2.47 s for 5k / 10k / 20k spaces | match `(.*)$`, strip in the caller | `test_long_lines_parse_in_linear_time` |
+| §7 cases not yet explicit: 100,000-character handover, hostile instructions in replayed history, pathological near-miss envelopes | — | none needed | `AdversarialHandoffTests` |
+
+Checked without finding a defect: POSIX-only harvesting uses the unchanged legacy regex (legacy snapshot and all
+PathHarvest tests pass); committed diff holds only synthetic paths and no generated folders.
+
+Known limitations recorded rather than fixed: `find` prints the matching line of an unverified T3 lead without its
+section label (the group header still says "leads, not verified"); Codex thread names from `session_index.jsonl`
+are not part of the cache key (pre-existing); `PARSER_REVISION` must be bumped by hand; Claude text blocks inside
+list content are still unread (pre-existing).
+
+Independent review: a separate reviewer agent was launched on the full diff but failed with an API timeout before
+reporting, so no independent findings exist. The remaining areas were reviewed by hand: the path probe is killed and
+replaced after any timeout, EOF, bad line or answer for another path (late answers cannot be misattributed), and
+paths with newlines or unencodable characters are never sent to it.
+
+Final checks after the fixes (2026-12-12): Windows 3.12.9 364 tests OK (1 skip, WinError 1314), Windows 3.11.4 364
+OK (1 skip), WSL 3.14.4 364 OK; evaluation self-tests 11 OK on all three; `ruff check` clean; `ruff format --check`
+clean except the user's untracked plan document.
