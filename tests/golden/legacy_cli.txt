@@ -1,0 +1,102 @@
+=== find default: benchmark validation split
+rc=0
+== knowledge: 1 matching sections (best first)
+  knowledge/decisions.md:2  Validation split
+      :4  Superseded: use split A for benchmark validation.
+      :5  Superseded: use split C for benchmark validation.
+      :6  Superseded: use split D for benchmark validation.
+== sessions: 1 matching transcripts (leads, not verified; most matches first)
+  codex:01a1619b-8270 — Validation split check  [1 msg]
+      work/sessions/codex_01a1619b-8270.md:5  Which validation split do we use for the benchmark?
+=== find default-two-groups: validation
+rc=0
+== knowledge: 3 matching sections (best first)
+  knowledge/decisions.md:2  Validation split
+      :2  ## Validation split
+      :4  Superseded: use split A for benchmark validation.
+      :5  Superseded: use split C for benchmark validation.
+  knowledge/datasets.md:3  Field recordings
+      :7  # not a heading: validation split notes
+  knowledge/decisions.md:8  Seed policy
+      :9  - **Current:** seed 937 for every validation run. [file:config/eval.toml]
+== paths.jsonl: 1 matching paths (existing first, most sessions first)
+  /mnt/data/demo_project/splits/validation_b.json  status=exists n_sessions=1
+== sessions: 2 matching transcripts (leads, not verified; most matches first)
+  codex:01a1619b-8270 — Validation split check  [3 msg]
+      work/sessions/codex_01a1619b-8270.md:1  # codex:01a1619b-8270 — Validation split check
+  claude:8d2f4c1a — Seed policy  [1 msg]
+      work/sessions/claude_8d2f4c1a.md:5  Use seed 1 for the validation split for now.
+=== find ranked: --ranked benchmark validation split
+rc=0
+== knowledge: 3 matching sections (BM25, best first)
+  knowledge/decisions.md:2  Validation split
+      :4  Superseded: use split A for benchmark validation.
+      :5  Superseded: use split C for benchmark validation.
+      :6  Superseded: use split D for benchmark validation.
+  knowledge/datasets.md:3  Field recordings  [lacks: benchmark]
+      :7  # not a heading: validation split notes
+  knowledge/decisions.md:8  Seed policy  [lacks: benchmark, split]
+      :9  - **Current:** seed 937 for every validation run. [file:config/eval.toml]
+== sessions: 2 matching transcripts (leads, not verified; BM25, best message first)
+  codex:01a1619b-8270 — Validation split check  [3 msg]
+      work/sessions/codex_01a1619b-8270.md:5  Which validation split do we use for the benchmark?
+  claude:8d2f4c1a — Seed policy  [1 msg]
+      work/sessions/claude_8d2f4c1a.md:5  Use seed 1 for the validation split for now.  [lacks: benchmark]
+=== find ranked-absent-word: --ranked april validation
+rc=0
+Not in the atlas: april (no knowledge section, path or session message contains it). The results below match only the other words, so they are probably not what you asked for. Don't guess a path; ask the user or search the filesystem.
+== knowledge: 3 matching sections (BM25, best first)
+  knowledge/decisions.md:2  Validation split  [lacks: april]
+      :2  ## Validation split
+      :4  Superseded: use split A for benchmark validation.
+      :5  Superseded: use split C for benchmark validation.
+  knowledge/decisions.md:8  Seed policy  [lacks: april]
+      :9  - **Current:** seed 937 for every validation run. [file:config/eval.toml]
+  knowledge/datasets.md:3  Field recordings  [lacks: april]
+      :7  # not a heading: validation split notes
+== sessions: 2 matching transcripts (leads, not verified; BM25, best message first)
+  claude:8d2f4c1a — Seed policy  [1 msg]
+      work/sessions/claude_8d2f4c1a.md:5  Use seed 1 for the validation split for now.  [lacks: april]
+  codex:01a1619b-8270 — Validation split check  [2 msg]
+      work/sessions/codex_01a1619b-8270.md:5  Which validation split do we use for the benchmark?  [lacks: april]
+=== find per-session-2: --per-session 2 split
+rc=0
+== knowledge: 2 matching sections (best first)
+  knowledge/decisions.md:2  Validation split
+      :2  ## Validation split
+      :3  Current: use split B since 2026-12-11.
+      :4  Superseded: use split A for benchmark validation.
+  knowledge/datasets.md:3  Field recordings
+      :7  # not a heading: validation split notes
+== paths.jsonl: 1 matching paths (existing first, most sessions first)
+  /mnt/data/demo_project/splits/validation_b.json  status=exists n_sessions=1
+== sessions: 2 matching transcripts (leads, not verified; most matches first)
+  codex:01a1619b-8270 — Validation split check  [3 msg]
+      work/sessions/codex_01a1619b-8270.md:5  Which validation split do we use for the benchmark?
+      work/sessions/codex_01a1619b-8270.md:8  The validation split is B; split A was retired.
+  claude:8d2f4c1a — Seed policy  [1 msg]
+      work/sessions/claude_8d2f4c1a.md:5  Use seed 1 for the validation split for now.
+=== find limit-1: --limit 1 split
+rc=0
+== knowledge: 2 matching sections (best first)
+  knowledge/decisions.md:2  Validation split
+      :2  ## Validation split
+      :3  Current: use split B since 2026-12-11.
+      :4  Superseded: use split A for benchmark validation.
+  (1 more; raise --limit)
+== paths.jsonl: 1 matching paths (existing first, most sessions first)
+  /mnt/data/demo_project/splits/validation_b.json  status=exists n_sessions=1
+== sessions: 2 matching transcripts (leads, not verified; most matches first)
+  codex:01a1619b-8270 — Validation split check  [4 msg]
+      work/sessions/codex_01a1619b-8270.md:1  # codex:01a1619b-8270 — Validation split check
+  (1 more; raise --limit)
+=== find no-match: 0230 rowing
+rc=0
+No match for '0230 rowing' in the atlas. Don't guess a path; ask the user or search the filesystem.
+=== ledger: mark-reviewed twice
+rc=0
+marked 1 session(s) reviewed (0 already up to date) in reviewed_sessions.jsonl
+rc=0
+marked 0 session(s) reviewed (1 already up to date) in reviewed_sessions.jsonl
+unchanged=True
+{"bytes": 298, "note": "baseline", "reviewed": "<DATE>", "session": "codex:01a1619b-8270-7000-8000-000000000001", "sha": "8542e8b8fb12"}
