@@ -112,7 +112,7 @@ def sanitize(response, given):
     return response
 
 
-def claude(model, directory: Path, system, prompt, budget="0.035"):
+def claude(model, directory: Path, system, prompt, budget="0.035", *, effort="low"):
     """One tool-less, single-turn CLI call under isolation v2: whitelisted environment, safe mode, replies scanned
     and redacted. (The pilot's original inherited-environment calls are documented in memory-benchmark-pilot.md.)"""
     executable = shutil.which("claude")
@@ -127,7 +127,7 @@ def claude(model, directory: Path, system, prompt, budget="0.035"):
         "--model",
         model,
         "--effort",
-        "low",
+        effort,
         "--tools=",
         "--strict-mcp-config",
         "--setting-sources=",

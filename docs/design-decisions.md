@@ -389,3 +389,12 @@ the original project.
   `//server/share` text is always UNC. A path in a knowledge file with spaces must be quoted inside the backticks.
   A Windows atlas built before D37 re-baselines its review digests once (CRLF became LF); before D37 `refresh` could
   not run on Windows, so such atlases are unlikely.
+
+## D41. Offer ordered coding guidance as an explicit read
+
+Use the existing project index and condensed user sections. Rank concrete coding conventions
+before general discussion and restore chronological order after packing. A paired MemoryCode
+development run improved applicable-rule compliance, especially on long histories, but did
+not improve the number of perfect tasks. Production uses longer source labels and stricter
+filters. Keep the feature opt-in. Do not infer authority from recency, persist tool outputs,
+rewrite code automatically or change ordinary search. No migration or rollback of data is needed.

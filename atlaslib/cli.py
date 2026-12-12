@@ -8,6 +8,7 @@ Subcommands (see docs/cli.md):
   refresh   run extract + paths, then report sessions to review (new or changed since review), atlas
             feedback in them, broken cited paths and new uncited paths. Writes no review state
   mark-reviewed  record sessions as covered by knowledge/ in the review ledger (D25)
+  instructions  show bounded historical coding guidance from indexed user messages
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
   state     check the working-memory pages (CURRENT_STATE.md, handovers/); read-only (D33)
 
@@ -25,6 +26,7 @@ from atlaslib.copilot_import import cmd_import_copilot
 from atlaslib.core import HOME_ENV, ConfigError, default_home, load_config
 from atlaslib.extract import cmd_extract
 from atlaslib.find import cmd_find
+from atlaslib.instructions import cmd_instructions
 from atlaslib.paths import cmd_paths
 from atlaslib.refresh import cmd_refresh
 from atlaslib.review import cmd_mark_reviewed
@@ -103,6 +105,10 @@ def main(argv=None):
     )
     p.add_argument("--note", default="", help="short note stored with each row (e.g. the update it went into)")
     p.set_defaults(func=cmd_mark_reviewed)
+
+    p = sub.add_parser("instructions", help="show historical project coding guidance for review (D41)")
+    p.add_argument("--budget", type=int, default=10000, help="UTF-8 output bytes including citations (default 10000)")
+    p.set_defaults(func=cmd_instructions)
 
     p = sub.add_parser("find", help="search knowledge/, paths.jsonl and condensed sessions (docs/cli.md, find)")
     p.add_argument(

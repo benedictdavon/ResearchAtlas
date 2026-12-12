@@ -2,6 +2,7 @@
 replay with the production prompts, ranked context assembly with the Phase 3 allocation policies, query parsing and a
 worker pool. The LongMemEval harness keeps its own frozen copies (protocol v4)."""
 
+import hashlib
 import json
 import re
 import sys
@@ -14,7 +15,7 @@ from atlaslib.find import rank_knowledge, search_sessions
 
 from .longmemeval.atlas import CITE, CLAIM_CITE, DIGEST_TASK, FILE, LIMITS, PROMPTS, claim_task, file_bytes
 from .longmemeval.data import BUDGET, read, words, write
-from .longmemeval.models import REDACTED
+from .longmemeval.models import ANSWER, ISOLATION, REDACTED
 from .longmemeval.phase2 import fuse, section_at
 from .longmemeval.phase3 import allocate, size
 
@@ -32,6 +33,7 @@ def item(stamp, payload):
 
 def write_config(home, raw, cwd):
     """config.toml for a case-local atlas home over Codex rollouts in `raw` (the LongMemEval harness layout)."""
+    raw, cwd = raw.resolve(), Path(cwd).resolve().as_posix()
     (home / "config.toml").write_text(
         f"[sources]\ncodex_sessions = {json.dumps(raw.as_posix(), ensure_ascii=False)}\n"
         f'[project]\nname = "case"\nwork_dir = "work"\nknowledge_dir = "projects/case/knowledge"\n'
@@ -48,19 +50,58 @@ def curate_one(home, ids, model, context):
     """The production curation prompts (docs/prompts) through text I/O, as the LongMemEval harness replays them."""
     directory = home / "projects/case/knowledge"
     result_path = home / "curation.json"
-    if result_path.exists():
-        return read(result_path)
     index = sorted(read_jsonl(home / "work/sessions.jsonl"), key=lambda r: r["start"] or "")
     sources = [
         (r["short_id"], (home / r["condensed_path"]).read_text(encoding="utf-8")) for r in index if r["condensed_path"]
     ]
     report = (home / "refresh.txt").read_text(encoding="utf-8")
+    # A legacy cache without provenance remains readable by historical metrics only.
+    identity = [
+        ANSWER,
+        ISOLATION,
+        "low",
+        "0.80",
+        context,
+        ids,
+        sources,
+        report,
+        [(p.name, hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(PROMPTS.glob("*.md"))],
+        [
+            hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in (
+                Path(__file__),
+                Path(__file__).parent / "longmemeval/models.py",
+                Path(__file__).parent / "longmemeval/atlas.py",
+            )
+        ],
+    ]
+    fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+    def cached(path):
+        value = read(path)
+        if value.get("input_sha256") != fingerprint:
+            raise ValueError("unverified or changed curation inputs; use a new run directory")
+        return value
+
+    if result_path.exists():
+        previous = cached(result_path)
+        if previous.get("outputs") != {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.glob("*.md")
+        }:
+            raise ValueError("changed curation outputs")
+        return previous
     calls, flags = [], []
 
     def run(stage, system, content):
         key = home / "curation-calls" / f"{stage}.json"
-        response = read(key) if key.exists() else model(system, content)
-        write(key, response)
+        prompt = hashlib.sha256(json.dumps([system, content]).encode()).hexdigest()
+        if key.exists():
+            response = cached(key)
+            if response.get("prompt_sha256") != prompt:
+                raise ValueError("curation stage input changed")
+        else:
+            response = dict(model(system, content), input_sha256=fingerprint, prompt_sha256=prompt)
+            write(key, response)
         calls.append(
             {
                 "stage": stage,
@@ -108,6 +149,8 @@ def curate_one(home, ids, model, context):
     for name, text in files.items():
         (directory / name).write_text(text.rstrip() + "\n", encoding="utf-8")
     result = {
+        "input_sha256": fingerprint,
+        "outputs": {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in files},
         "calls": calls,
         "flags": flags,
         "files": sorted(files),

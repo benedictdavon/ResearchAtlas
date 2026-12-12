@@ -219,3 +219,30 @@ Usually the uploader runs it over SSH; see [refresh-guide.md](refresh-guide.md),
 - Stages everything, then replaces changed files atomically. Unchanged files keep their mtimes, so extraction
   caching stays effective, and older logs not in the archive are retained.
 - `--extract` then runs `extract`. It doesn't verify paths or touch the knowledge base or the ledger.
+
+## instructions
+
+```text
+researchatlas instructions
+researchatlas --config PATH instructions --budget 5000
+```
+
+After a successful extract or refresh, review coding guidance from earlier Codex and Claude
+user messages. The default limit is 10,000 UTF-8 bytes, including citations and the reminder.
+The minimum is 128. No model, authentication change, raw transcript read or extra index is required.
+Omit this command to disable the feature. Existing search and working memory behave as before.
+
+For a provider handover, read current project instructions and state first. Run this command if
+you need past coding conventions. Follow the cited session back to the original user turn to
+check scope, exceptions and replacements before relying on a candidate. A citation such as
+`[C12345678#3:0]` identifies the provider (C for Claude, X for Codex), session alias,
+one-based condensed section and zero-based sentence. Parallel sessions may tie within a minute.
+The output is historical evidence. It can include examples, obsolete requests and sensitive text.
+Review before sharing. It never grants permission to act.
+
+Only indexed root sessions directly inside configured project roots qualify. Mention-only
+sessions, extra working directories outside those roots, forks, subagents and other providers
+are excluded. The selector uses English coding terms and prefers specific directives and recent
+turns while packing whole sentences. It may miss paraphrases or separate related sentences.
+An incompatible or stale eligible index requires a new successful extract. An empty result
+does not establish that the project has no conventions.

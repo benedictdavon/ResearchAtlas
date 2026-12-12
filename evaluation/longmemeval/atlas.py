@@ -13,6 +13,7 @@ from pathlib import Path
 from atlaslib.core import read_jsonl, tidy_body, truncate
 from atlaslib.find import find_knowledge, find_sessions, md_sections
 from atlaslib.sources.codex import codex_user_part
+from evaluation.validation import validate_sessions
 
 from .data import BUDGET, fit, read, words, write
 
@@ -64,6 +65,7 @@ def run_atlas(home, *args):
 
 
 def export(home, turns):
+    home = home.resolve()
     raw = home / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     cwd = (home / "project").as_posix()
@@ -141,8 +143,7 @@ def ingest(home, turns):
     refresh_ms = 1000 * (time.perf_counter() - start)
     (home / "refresh.txt").write_text(report, encoding="utf-8")
     rows = list(read_jsonl(home / "work/sessions.jsonl"))
-    if len(rows) != len(ids):
-        raise ValueError(f"expected {len(ids)} indexed sessions, got {len(rows)}")
+    validate_sessions(home, ids, rows)
     mapping, truncated = {}, []
     for row in rows:
         if row["condensed_path"]:

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Add opt-in `researchatlas instructions` to review chronological, source-linked coding guidance
+  within a UTF-8 byte limit. No model call, transcript rescan or new memory store.
 - Working memory for multi-agent and cross-provider continuation: a `CURRENT_STATE.md` page and one
   `handovers/<task-id>.md` per task in the knowledge folder, with ownership, merge and staleness rules
   (docs/working-memory.md), templates (docs/templates/working-memory/) and a filled synthetic example in the demo.

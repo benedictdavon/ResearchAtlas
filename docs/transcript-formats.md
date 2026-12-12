@@ -410,3 +410,12 @@ Observations from building the D28 benchmark:
 - **Token accounting:** Claude's final `result` record has `modelUsage` covering all models incl. subagents, with
   `costUSD`. Codex: per rollout file (parent and subagents), the last `token_count.total_token_usage`; Codex reports
   no cost, and list-price estimates can differ substantially from actual billing.
+
+## Historical coding guidance (D41)
+
+`instructions` reads the generated session index and local condensed files. It requires
+matching extraction settings, project cwd, session identity and user heading count. Only
+timestamped `USER` sections from Codex and Claude root sessions qualify. The existing
+parser remains responsible for separating T3 replays from live prompts. Truncated turns,
+Markdown quote blocks and fenced examples are skipped. Assistant, tool, task, summary and
+unverified lead sections never supply guidance. No new raw transcript fields are read.

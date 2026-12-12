@@ -41,6 +41,7 @@ from pathlib import Path
 
 from atlaslib.core import read_jsonl
 from atlaslib.find import BM25, query_tokens, tokens
+from evaluation.validation import validate_sessions
 
 from ..longmemeval.atlas import file_bytes, run_atlas
 from ..longmemeval.data import BUDGET, digest, fit, read, words, write
@@ -152,6 +153,7 @@ def export(home, task, steps, mapping):
     native: each step's action is an exec_command tool call ("step N: <action>") and its observation the tool
     output, which ResearchAtlas condenses to a clipped call summary and drops (production behaviour).
     narrated: each step is one agent message holding the action and the observation (diagnostic)."""
+    home = home.resolve()
     raw = home / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     cwd = (home / "project").as_posix()
@@ -198,8 +200,7 @@ def ingest(home, task, steps, mapping):
     report = run_atlas(home, "refresh")
     (home / "refresh.txt").write_text(report, encoding="utf-8")
     rows = list(read_jsonl(home / "work/sessions.jsonl"))
-    if len(rows) != len(ids):
-        raise ValueError(f"expected {len(ids)} indexed sessions, got {len(rows)}")
+    validate_sessions(home, ids, rows)
     return {
         "ids": ids,
         "ingest_ms": 1000 * (time.perf_counter() - start),

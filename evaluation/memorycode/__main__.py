@@ -41,6 +41,7 @@ from pathlib import Path
 
 from atlaslib.core import read_jsonl
 from atlaslib.find import BM25, query_tokens, tokens
+from evaluation.validation import validate_sessions
 
 from ..longmemeval.atlas import file_bytes, run_atlas
 from ..longmemeval.data import BUDGET, digest, fit, read, words, write
@@ -169,6 +170,7 @@ def turns(text, context):
 def ingest(home, dialogue):
     """One Codex rollout per session (mentor = user, mentee = agent), one day apart, through the unmodified CLI."""
     start = time.perf_counter()
+    home = home.resolve()
     raw = home / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     cwd = (home / "project").as_posix()
@@ -183,8 +185,7 @@ def ingest(home, dialogue):
             handle.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
     write_config(home, raw, cwd)
     (home / "refresh.txt").write_text(run_atlas(home, "refresh"), encoding="utf-8")
-    if len(list(read_jsonl(home / "work/sessions.jsonl"))) != len(ids):
-        raise ValueError("not every session was indexed")
+    validate_sessions(home, ids, list(read_jsonl(home / "work/sessions.jsonl")))
     return {
         "ids": ids,
         "ingest_ms": 1000 * (time.perf_counter() - start),
