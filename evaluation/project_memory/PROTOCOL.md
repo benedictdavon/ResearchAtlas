@@ -1,13 +1,15 @@
 # Project-memory offline evaluation: frozen protocol
 
-Committed before any held-out case was generated or run. The commit that adds this file is the freeze; results are
+Committed before any held-out case was run through the arms or scored. The commit that adds this file is the freeze; results are
 reported against it in [docs/project-memory-evaluation.md](../../docs/project-memory-evaluation.md).
 
 ## What is fixed
 
 - **Cases.** 12 scenario generators in `scenarios.py` (plan P6 list). Development split: seed 1101. Held-out split:
   seed 2202, which changes every id, value, date and distractor order. The development split was used to debug the
-  harness; the held-out split had not been generated when this file was committed.
+  harness. Before the freeze, held-out cases were generated only inside the automated checks in
+  `test_project_memory.py` (split separation, no expected value in a query); those checks print no held-out value
+  on success, and no held-out case had been run through the arms or scored.
 - **Arms.** A (native thread + project grep), B (prior release 488ee3d: INDEX + default `find`), C (B + state page
   and active handovers at startup), D1 (C + `find --current`), D2 (C with the current code's ingestion, search and
   paths), D (D2 + `find --current` + `--ranked` fallback when the default finds nothing + `state`). Same config,
