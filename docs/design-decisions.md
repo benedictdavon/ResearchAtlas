@@ -353,3 +353,28 @@ the original project.
   16-hex `fingerprint` stored on every `sessions.jsonl` and `unselected.jsonl` row. A missing or different
   fingerprint means re-parse. The atlas home and work/knowledge folders are not part of it. Review status is
   untouched: an unchanged condensed file keeps its digest and its review; changed text becomes pending.
+
+### D37 — Paths are interpreted by their own flavor; verification is bounded on every host
+- **Why:** on native Windows, 61 test records failed and one errored (findings §4). Three were functional:
+  `under("C:\lab\run\metrics.csv", ["C:\lab"])` was false, harvesting that file kept only `C:\lab`, and
+  verifying any path raised WinError 10093 because `select` was called on a pipe, so `paths` and `refresh` could not
+  run at all. Every POSIX path in a transcript was also normalised with the host's `os.path` into `\mnt\...`.
+  Redirected output crashed on `✓` (cp1252), and file listings were sorted case-insensitively.
+- **Decision:** `atlaslib/path_text.py` classifies a path as POSIX, Windows drive or UNC and normalises and compares
+  it with `posixpath` or `ntpath`, never the host's rules; it never touches the filesystem. Windows/UNC keys are
+  case-insensitive, POSIX keys case-sensitive; membership is component-bounded; relative, drive-relative and device
+  paths are rejected; different flavors never match and nothing maps `C:` to `/mnt/c`. With only POSIX roots the
+  harvesting regex is the pre-D37 one; Windows/UNC roots add a grammar for either slash, escaped backslashes, quoted
+  names with spaces and decoded `file:` URIs. Verification refuses a foreign flavor (`unreachable`, no probe), keeps
+  the POSIX `select` helper, and on Windows reads the same helper through a thread and a queue with the same deadline,
+  one timeout bucket per drive or share. Generated text is LF and index paths use `/` on every host, so a session has
+  the same digest on Windows and POSIX. CLI output is UTF-8.
+- **Measured:** 100 existing and 100 missing local files verify in a median 0.065 s and 0.061 s on Windows 11
+  (Python 3.12.9) and 0.024 s on WSL (3.14.4), so one process per path was not needed.
+- **Alternatives:** running everything under WSL (does not translate Windows paths inside transcripts); automatic
+  drive mapping (guesses identity; deferred until a fixture needs an explicit, validated mapping); one helper per
+  path (correct but slower, and no simpler once deadlines and cleanup are handled).
+- **Limits:** case-insensitive Windows comparison can merge two names in a case-sensitive Windows folder. A
+  `//server/share` text is always UNC. A path in a knowledge file with spaces must be quoted inside the backticks.
+  A Windows atlas built before D37 re-baselines its review digests once (CRLF became LF); before D37 `refresh` could
+  not run on Windows, so such atlases are unlikely.

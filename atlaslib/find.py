@@ -78,7 +78,7 @@ def score_lines(body, words):
 def find_knowledge(kdir, words, home):
     """Ranked knowledge sections: (rank key, file label, start line, heading path, best lines)."""
     hits = []
-    for md in sorted(kdir.glob("*.md")):
+    for md in sorted(kdir.glob("*.md"), key=lambda p: p.name):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         rel = os.path.relpath(md, home)
@@ -114,7 +114,7 @@ def find_sessions(sdir, words, home):
     """Condensed sessions with a message (### section) containing every word, most matching messages first.
     Each hit: (rank key, file label, title, n matching messages, (line no, text) of the best line)."""
     hits = []
-    for md in sorted(sdir.glob("*.md")):
+    for md in sorted(sdir.glob("*.md"), key=lambda p: p.name):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         title = lines[0].strip()[2:] if lines and lines[0].startswith("# ") else md.stem
@@ -190,7 +190,7 @@ def session_messages(sdir, home, header=False):
     """(file label, title, [(start line, [(line no, text)])]) per condensed session. By default the header block
     before the first `### ` heading is not a message: it holds metadata and a title that repeats the first user
     message, and would take one of the per-session slots. `header=True` keeps it, as find_sessions does."""
-    for md in sorted(sdir.glob("*.md")):
+    for md in sorted(sdir.glob("*.md"), key=lambda p: p.name):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         title = lines[0].strip()[2:] if lines and lines[0].startswith("# ") else md.stem
@@ -284,7 +284,7 @@ def rank_knowledge(kdir, words, home, stats=None):
     (file label, start line), the query terms that section contains (`terms`)."""
     terms = query_tokens(words)
     sections = []
-    for md in sorted(kdir.glob("*.md")):
+    for md in sorted(kdir.glob("*.md"), key=lambda p: p.name):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         rel = os.path.relpath(md, home)
@@ -476,7 +476,7 @@ def find_current(kdir, words, home):
     Each hit: {rel, start, path, current: [(line, payload, cited)]}; exact adds line, payload, cited; partial adds
     matched: [(line, label)] and lacks: [words]. Groups are sorted by file and line."""
     exact, conflicts, partial = [], [], []
-    for md in sorted(Path(kdir).glob("*.md")):
+    for md in sorted(Path(kdir).glob("*.md"), key=lambda p: p.name):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         rel = os.path.relpath(md, home)

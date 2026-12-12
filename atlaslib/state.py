@@ -109,7 +109,7 @@ def check_state(kdir, project=None):
         seen.setdefault(task["id"], task["line"])
 
     hdir = kdir / "handovers"
-    files = {p.stem: p for p in sorted(hdir.glob("*.md"))} if hdir.is_dir() else {}
+    files = {p.stem: p for p in sorted(hdir.glob("*.md"), key=lambda p: p.name)} if hdir.is_dir() else {}
     active_ids = {t["id"] for t in active if TASK_ID_RE.fullmatch(t["id"])}
     closed_ids = {t["id"] for t in closed if TASK_ID_RE.fullmatch(t["id"])}
     owners = {t["id"]: t["owner"] for t in active}

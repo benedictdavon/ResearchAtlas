@@ -11,12 +11,12 @@ provider should be able to resume from this page without the original chat. Upda
 | P1 working memory | done | convention, templates, demo example, `researchatlas state` (D33) |
 | P2 `find --current` | done | opt-in, labelled lines only; legacy output byte-identical (D34) |
 | P3 T3 replay ingestion | done | classifier + Claude/Codex wiring + diagnostics (D35); cache fingerprint shipped with it (D36) |
-| P4 cross-platform paths | pending | |
+| P4 cross-platform paths | done | path_text + Windows probe transport (D37); Windows baseline 61F/1E -> 0 |
 | P5 cache and recovery | pending | |
 | P6 offline evaluation | pending | |
 | P7 optional extensions | not started by design | assessment only |
 
-**Next safe action:** start P4 (P4a path text, then P4b verification).
+**Next safe action:** P5 failure recovery (tests in tests/test_cache.py FailureRecoveryTests).
 
 ## Environment
 
@@ -157,3 +157,38 @@ Windows adds the 2 new handoff tests that hit the known P4 `normpath` defect.
 
 Limits: provider log shapes come from source and synthetic fixtures; whether Codex writes injected items as
 `response_item` messages is unverified. No general T3 transcript support is claimed.
+
+## P4 — paths by flavor, bounded verification on Windows (D37)
+
+Files: `atlaslib/path_text.py` (new, pure: flavor, display, key, component membership, best root, timeout bucket,
+`file:` URI decoding), `atlaslib/core.py` (`path_regex` returns the legacy regex for POSIX-only roots, a
+`PathPattern` for Windows/UNC roots, a never-matching regex for none; flavor-aware `clean_path`; `under` by keys; LF
+writers), `atlaslib/paths.py` (`_paths_aggregate` by key with earliest spelling, `_path_root`/`_path_mount` via
+path_text, foreign flavor `unreachable` without a probe, probe identity check, Windows reader-thread transport,
+start/encode failures handled), `atlaslib/refresh.py` (quoted and Windows cited spans, key-based new paths),
+`atlaslib/sources/copilot.py` (`_folder_path`, `uri_path`), `atlaslib/copilot_import.py`, `atlaslib/extract.py`
+(Windows-safe mention prefilter, POSIX `condensed_path`, LF), `atlaslib/review.py` (LF ledger), `atlaslib/cli.py`
+(UTF-8 output), `atlaslib/find.py`/`refresh.py`/`state.py`/`paths.py` (listings sorted by name string),
+`examples/demo/run_demo.py` (TOML forward slashes, Claude folder naming), CI Windows 3.12 job (bash step),
+configuration.md, transcript-formats.md, cli.md, README, background.md, D37, changelog.
+
+Test-assumption fixes (no assertion weakened): `test_config` sets `USERPROFILE` as well as `HOME` and expects
+`expanduser`'s exact string; the symlink test skips only on WinError 1314 via `symlink_or_skip`, and a new mocked
+guard test covers the escape check on every host.
+
+Tests: `tests/test_path_text.py` (34) — every row of the plan's P4a table, R3, R4, foreign flavor, hung probe
+killed and reaped with the next probe working, helper EOF/ValueError/OSError, failure to start, reply for the wrong
+path, per-bucket timeout cutoff, newline/unencodable paths, UTF-8 redirected output in a subprocess, Windows
+transcript extraction (JSON-escaped mention selects, replay mention does not, Windows cwd selects).
+
+Measured (median of 5): Windows 11 / Python 3.12.9: 100 existing 0.065 s, 100 missing 0.061 s. WSL / 3.14.4:
+0.024 s and 0.024 s. Package install + `init`/`find`/`state` smoke with an isolated home passed on Windows.
+
+Probe after P4 (both hosts): R1 legacy unchanged (control); R2 correction kept, no replay; R3 `True`,
+`{'C:/lab/run/metrics.csv': 1}`; R4 `['exists', 'missing']`.
+
+Results: Windows 352 run — only the 3 not-yet-built P5 recovery tests fail, 1 skip (WinError 1314, explained);
+WSL 352 run — the same 3 fail. Baseline was Windows 61 F + 1 E.
+
+Not claimed: the `Operating System` classifier in pyproject.toml still says POSIX until the CI Windows job has run
+(it cannot run without a push, which is out of scope).

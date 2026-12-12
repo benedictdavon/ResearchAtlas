@@ -11,6 +11,7 @@ import re
 import time
 from collections import Counter
 
+from atlaslib import path_text
 from atlaslib.core import read_jsonl, work_paths
 from atlaslib.extract import cmd_extract
 from atlaslib.paths import _paths_now_iso, cmd_paths, verify_paths
@@ -49,17 +50,26 @@ CITE_PATH_END_RE = re.compile(r"(?:[^ ]|(?<=\d-\d\d) \d\d[:_]\d\d[:_]\d\d)+")
 def expand_cited(span, abbrev):
     """Absolute path for one backtick span from knowledge/*.md, or None (docs/cli.md, refresh part 2)."""
     s = span.split(" (", 1)[0].strip()
+    if len(s) > 2 and s[0] == s[-1] == '"':
+        s = s[1:-1]  # a quoted span is one path, spaces included (D37)
+    elif s.startswith('"'):
+        return None
+    else:
+        # A path ends at the first space unless the space starts a recording time (same rule as harvesting, D17),
+        # so command spans like "/opt/conda/bin/python atlas.py refresh" yield just the executable.
+        m = CITE_PATH_END_RE.match(s)
+        s = m.group(0) if m else s
     if not s or any(c in s for c in CITE_TEMPLATE_CHARS) or any(t in s for t in CITE_TEMPLATE_TOKENS):
         return None
-    # A path ends at the first space unless the space starts a recording time (same rule as harvesting, D17),
-    # so command spans like "/opt/conda/bin/python atlas.py refresh" yield just the executable.
-    m = CITE_PATH_END_RE.match(s)
-    s = m.group(0) if m else s
-    if not s.startswith("/"):
+    kind = path_text.flavor(s)
+    if kind is None:
         key, sep, rest = s.partition("/")
         if not sep or key not in abbrev:
             return None
         s = abbrev[key] + "/" + rest
+        kind = path_text.flavor(s)
+    if kind in (path_text.WINDOWS, path_text.UNC):
+        return path_text.normalize(s)  # display form, C:/dir/file
     return s.rstrip("/") or None
 
 
@@ -70,7 +80,7 @@ def cited_paths(cfg):
     """
     abbrev = cfg["knowledge"]["abbreviations"]
     out = []
-    for md in sorted(cfg["project"]["knowledge_dir"].glob("*.md")):
+    for md in sorted(cfg["project"]["knowledge_dir"].glob("*.md"), key=lambda p: p.name):
         with open(md, encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh, 1):
                 for m in CITE_SPAN_RE.finditer(line):
@@ -106,17 +116,22 @@ def new_frequent_paths(rows, cited, roots, min_sessions, old_paths):
     A cited path covers itself and everything under it, except the abbreviation roots (DP, RIG, EXP),
     which cover only themselves; otherwise one root would hide every path below it.
     """
-    under = [c + "/" for c in cited if c not in roots]
+    # Compared by flavor-aware keys (D37): Windows spellings differing in case or slashes are one path.
+    root_keys = {path_text.key(r) for r in roots}
+    cited_keys = {k for k in map(path_text.key, cited) if k}
+    covering = [k for k in cited_keys if k not in root_keys]
+    old_keys = {path_text.key(p) for p in old_paths}
     out = []
     for r in rows:
         p = r["path"]
+        k = path_text.key(p)
         if r.get("status") != "exists" or r.get("n_sessions", 0) < min_sessions:
             continue
-        if p in old_paths:
+        if p in old_paths or (k is not None and k in old_keys):
             continue
         if any(part in FREQ_SKIP_PARTS for part in p.split("/")) or os.path.basename(p) in FREQ_SKIP_NAMES:
             continue
-        if p in cited or any(p.startswith(u) for u in under):
+        if p in cited or k in cited_keys or any(path_text.key_under(k, c) for c in covering):
             continue
         out.append(r)
     out.sort(key=lambda r: (-r["n_sessions"], -r.get("n_mentions", 0), r["path"]))

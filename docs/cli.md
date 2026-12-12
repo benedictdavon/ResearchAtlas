@@ -13,7 +13,8 @@ From a source checkout, `python atlas.py` and `python -m atlaslib` run the same 
 
 **Exit codes:** `0` success; `1` the run failed (unreadable input, `paths` before `extract`, a rejected Copilot
 archive); `2` usage or configuration error (missing or invalid config, empty search, `mark-reviewed` rejecting an
-id). Commands never modify anything outside the atlas home.
+id). Commands never modify anything outside the atlas home. Output is UTF-8, also when redirected to a file on
+Windows, so a saved report can always be read back by `mark-reviewed`.
 
 | Command | Purpose |
 |---|---|
@@ -68,8 +69,10 @@ researchatlas paths [--no-verify]
 
 Aggregates the per-session path hits into one record per path and checks each path on disk in a helper
 subprocess with a per-path timeout (`[paths].verify_timeout_s`), so a hung network mount can't stall the run.
-Each path gets a status: `exists`, `missing` or `unreachable` (timeout or I/O error), plus a kind guessed from the
-extension (data, notebook, code, doc, config, figure, model, dir, other).
+Each path gets a status: `exists`, `missing` or `unreachable` (timeout, I/O error, a failed helper, or a path of
+another flavor than the host's, such as a Windows path on Linux), plus a kind guessed from the extension (data,
+notebook, code, doc, config, figure, model, dir, other). Paths are shown in their display form: POSIX as written,
+Windows as `C:/dir/file`, UNC as `//server/share/dir` (D37).
 
 Writes `work/<project>/paths.jsonl` and prints counts by status, root and kind and the most-used paths.
 `--no-verify` re-aggregates only and keeps the previous verification fields. Fails (exit 1) if `extract` hasn't
@@ -92,7 +95,9 @@ save the report, because `mark-reviewed` reads it.
    `unreachable`, with the `file:line` that cites them. `--no-verify-cited` skips this. A cited path is a backtick
    span, with any text from ` (` on removed and cut at the first space (unless the space starts a ` HH:MM:SS`
    time). Spans containing `<>{}*` or template tokens (`YYYY`, `HH:MM:SS`, `HHMMSS`) are ignored, spans starting
-   with an abbreviation key are expanded, and spans marked `✗` are skipped as known-missing.
+   with an abbreviation key are expanded, and spans marked `✗` are skipped as known-missing. A span in double
+   quotes (`` `"C:\Lab Data\x.csv"` ``) is one path, spaces included. Windows paths are compared without regard to
+   case or slash direction (D37).
 3. **New paths.** Existing paths that weren't in `paths.jsonl` before this refresh, used in at least
    `[knowledge].new_path_min_sessions` sessions, and not under a cited path; caches such as `.git` and
    `__pycache__` are skipped. Top 30 (D18).

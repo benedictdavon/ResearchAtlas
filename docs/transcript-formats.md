@@ -341,6 +341,10 @@ select a session.
 ### Path harvesting
 
 - Every kept text, every tool input and every tool output is scanned for absolute paths under `[paths].roots`.
+- Each path is read by its own flavor, never by the host's rules (D37): POSIX (`/mnt/...`), Windows drive
+  (`C:\...` or `C:/...`, shown as `C:/...`) or UNC (`\\server\share\...`, shown as `//server/share/...`). A POSIX
+  path stays a POSIX path on Windows, and Windows paths are harvested on Linux. The rules below are the POSIX
+  grammar; with only POSIX roots configured the matcher is exactly the one used before D37.
 - A path ends at whitespace, quotes, backticks, `<>|,;:{}[]*?$` and backslash.
 - Parentheses: a `(…)` group is part of the path (`case_1x1(a).yaml`); a `)` without its `(` inside the path ends it
   (D21).
@@ -353,15 +357,30 @@ select a session.
 - `#` is not a stop, so a few bogus `….md#L17` rows can appear; they verify as `missing` and are harmless.
 - Known gap: Codex `compacted` records are scanned only in `payload.message`, not in `replacement_history` /
   `retained_context`.
-- Transcripts may mention paths from other machines; they simply verify as `missing`.
+- Transcripts may mention paths from other machines. A path of the host's own flavor that is not there verifies as
+  `missing`; a path of the other flavor is `unreachable` without a check (D37).
+- **Windows and UNC roots** (D37). A separator is `\`, `/` or a JSON-escaped `\\`; the root may appear in any letter
+  case. An unquoted path stops at whitespace, quotes, backticks, `<>|,;:{}[]*?$` (so `file.py:12:` loses its
+  suffix) and keeps `(…)` groups as on POSIX. A path inside double or single quotes runs to the matching quote, so
+  `"C:\Lab Data\試驗 2\metrics.csv" --next` gives one path with its spaces and never the next argument. `file:` URIs
+  are percent-decoded once (`file:///C:/Lab%20Data/a.csv` is `C:/Lab Data/a.csv`; `file://server/share/x` keeps the
+  server as `//server/share/x`). Spellings that differ only in case or slashes count as one path, shown in the
+  spelling of the earliest session.
+- The mention prefilter (skip a raw file that cannot mention a project root) uses the root's bytes for POSIX roots.
+  For a Windows or UNC root it looks for the last path component case-insensitively, and is disabled when that
+  component could be encoded differently (non-ASCII, space, `%`).
 
 ### Path verification
 
 - Network mounts (e.g. NFS with the `hard` option) can make `stat()` hang indefinitely. Verification therefore
   runs in a helper subprocess with a per-path timeout (`[paths].verify_timeout_s`). A hung helper is killed and
   replaced.
-- After 3 timeouts under one top-level mount (`/mnt/<name>`, else the first directory), the remaining paths there
-  are marked `unreachable` unchecked.
+- After 3 timeouts under one top-level mount (`/mnt/<name>`, else the first directory; a drive letter or a UNC
+  server and share for Windows paths), the remaining paths there are marked `unreachable` unchecked. A timeout on
+  one drive or share never skips another.
+- On Windows `select` does not work on pipes, so a reader thread feeds a queue and the per-path deadline is a queue
+  timeout; the same single helper process is reused (D37). A helper that fails to start, dies, answers for another
+  path or sends a bad line makes that path `unreachable`, never `missing`.
 - Status: `exists`, `missing` (not found), `unreachable` (timeout, permission or other `OSError`; the error string
   is stored).
 - Copilot discovery also guards each filesystem call with a timeout thread.

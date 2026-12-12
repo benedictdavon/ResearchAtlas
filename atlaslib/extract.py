@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from atlaslib import path_text
 from atlaslib.core import _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
 from atlaslib.sources import SOURCES
 
@@ -87,14 +88,31 @@ def select_candidates(cands, cfg):
 
 
 def mention_needles(cfg):
-    return [r.encode("utf-8") for r in cfg["project"]["roots"]]
+    """Byte needles for the mention prefilter. POSIX roots: the root's exact bytes, as before. Windows and UNC roots
+    can appear JSON-escaped, with either slash, in any case or in a file URI, so their needle is the last path
+    component, matched case-insensitively; a component that a URI or JSON writer could encode (non-ASCII, space, %)
+    gets None, which disables the prefilter (D37)."""
+    out = []
+    for r in cfg["project"]["roots"]:
+        kind = path_text.flavor(r)
+        if kind in (path_text.WINDOWS, path_text.UNC):
+            last = path_text.normalize(r).rstrip("/").rsplit("/", 1)[-1]
+            ok = last and last.isascii() and not any(c in last for c in " %#?&:")
+            out.append((last.lower().encode("ascii"), True) if ok else None)
+        else:
+            out.append(r.encode("utf-8"))
+    return out
 
 
 def raw_mentions(path, needles):
-    """Cheap byte prefilter: a condensed text can only mention a root if the raw file contains it."""
+    """Cheap byte prefilter: a condensed text can only mention a root if the raw file contains it. Needles are
+    bytes (exact), (bytes, True) (ASCII case-insensitive) or None (cannot prefilter: always parse)."""
+    if any(n is None for n in needles):
+        return True
     with open(path, "rb") as fh:
         data = fh.read()
-    return any(n in data for n in needles)
+    lower = data.lower() if any(isinstance(n, tuple) for n in needles) else None
+    return any((n[0] in lower) if isinstance(n, tuple) else (n in data) for n in needles)
 
 
 def fresh(rec, c, fingerprint=None):
@@ -135,7 +153,7 @@ def write_condensed(c, st, title, out_path, cwd, cli):
     """Header plus streamed body into out_path (atomic replace)."""
     tmp = out_path.with_name("." + out_path.name + ".tmp")
     size_mb = c["size"] / 1048576
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f"# {c['source']}:{c['short']} — {title}\n")
         fh.write(f"- kind: {c['kind']} · source: {c['source']} · cli: {cli or '—'}\n")
         fh.write(f"- id: {c['id']} · parent: {c['parent_id'] or '—'}\n")
@@ -144,7 +162,7 @@ def write_condensed(c, st, title, out_path, cwd, cli):
             f"- start: {_iso(st['start']) if st['start'] else '—'} · end: {_iso(st['end']) if st['end'] else '—'}\n"
         )
         fh.write(f"- raw: {c['path']} ({size_mb:.2f} MB)\n\n")
-        with open(st["body"], encoding="utf-8") as body:
+        with open(st["body"], encoding="utf-8", newline="") as body:
             for line in body:
                 fh.write(line)
     os.replace(tmp, out_path)
@@ -162,7 +180,7 @@ def write_pathhits(c, st, pathhits_dir):
         "hits": st["hits"],
     }
     tmp = out.with_name("." + out.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=1, sort_keys=True)
     os.replace(tmp, out)
 
@@ -176,7 +194,7 @@ def finalize(c, st, sel_by, ctx):
     if st["n_text"] > 0:
         out = ctx["sessions_dir"] / f"{c['source']}_{c['short']}.md"
         write_condensed(c, st, title, out, cwd, cli)
-        condensed = os.path.relpath(out, ctx["home"])
+        condensed = Path(os.path.relpath(out, ctx["home"])).as_posix()  # same index text on every host
     if st["body"].exists():
         os.remove(st["body"])
     write_pathhits(c, st, ctx["pathhits_dir"])

@@ -32,6 +32,13 @@ All notable changes to this project are documented here. The format follows
   envelopes that do not check out become diagnostics listed on every `refresh` (D35).
 - Upgrading no longer serves stale extraction output: cached sessions and negative results carry a parser revision
   and settings fingerprint and are re-parsed when either changes. Unchanged output keeps its review (D36).
+- Native Windows: paths in transcripts and config are read by their own flavor (POSIX, drive, UNC) instead of the
+  host's rules, so `C:\lab\run\metrics.csv` is under `C:\lab`, is harvested whole (also quoted with spaces,
+  JSON-escaped or as a `file:` URI) and aggregates with `c:/lab/run/metrics.csv`; POSIX paths are no longer turned
+  into `\mnt\...` on Windows. Path verification no longer fails with WinError 10093, stays bounded per drive or share,
+  and reports paths of the other OS as `unreachable` instead of checking them. Redirected output is UTF-8, generated
+  files are LF and listings sort the same on every host. The demo runs on Windows. With only POSIX roots, harvesting
+  behaves exactly as before (D37).
 - `find --ranked` no longer hides that the atlas lacks what was asked for. It names query words that occur nowhere
   (`Not in the atlas: ...`), says when no single result holds every word, and labels each hit with the words it
   lacks (D32). The default mode and the ranking itself are unchanged.

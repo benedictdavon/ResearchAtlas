@@ -106,6 +106,27 @@ Subagents and forks of a selected session are always selected with it.
 | `verify_timeout_s` | Per-path timeout for the on-disk check. Network mounts can hang; a timeout gives status `unreachable` |
 | `max_session_ids` | How many session ids to keep per path in `paths.jsonl` (newest first) |
 
+### Path formats (D37)
+
+`[project]` and `[paths]` roots, `exclude_cwd` and abbreviations may be POSIX paths, Windows drive paths or UNC shares.
+Each is compared by its own rules, wherever ResearchAtlas runs:
+
+| Written as | Means | Compared |
+|---|---|---|
+| `/mnt/data`, `~/research` (POSIX host) | POSIX path | case-sensitive |
+| `C:/Users/me/lab`, `'C:\Users\me\lab'`, `"C:\\Users\\me\\lab"` | Windows drive path; shown as `C:/Users/me/lab` | case-insensitive, either slash |
+| `//server/share/lab`, `'\\server\share\lab'` | UNC share; shown as `//server/share/lab` | case-insensitive |
+
+- In TOML, prefer forward slashes or single-quoted (literal) strings; in a double-quoted string a backslash is an
+  escape (`"C:\Users"` is an error).
+- A root never matches a path of another flavor. `C:/lab` and `/mnt/c/lab` are different paths even under WSL;
+  there is no automatic drive mapping. List both if transcripts from both sides should count.
+- Relative, drive-relative (`C:lab`) and device paths (`\\?\...`) never match. An empty `roots` list matches
+  nothing.
+- Paths are checked on disk only on a host that can reach them: Windows paths and shares on Windows, POSIX paths
+  elsewhere. A path of the other flavor gets status `unreachable` ("cannot be checked from this host"), not
+  `missing`.
+
 ## `[limits]`
 
 Truncation limits, in characters, for the condensed transcripts. Longer text is cut and marked.

@@ -46,7 +46,20 @@ def cmd_init(args):
     return 0
 
 
+def utf8_output():
+    """Write stdout and stderr as UTF-8 (D37). A console already gets Unicode; a pipe or file on Windows would
+    otherwise use the ANSI code page and fail on characters such as ✓."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if enc != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv=None):
+    utf8_output()
     ap = argparse.ArgumentParser(prog="researchatlas", description=__doc__.splitlines()[0])
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--config", help="path to config.toml (default: <atlas home>/config.toml)")

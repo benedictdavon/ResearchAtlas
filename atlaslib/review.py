@@ -52,7 +52,7 @@ def save_ledger(path, ledger):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         for key in sorted(ledger):
             fh.write(json.dumps(ledger[key], ensure_ascii=False) + "\n")
     os.replace(tmp, path)

@@ -234,7 +234,7 @@ python -m unittest discover -s tests      # ~200 tests on synthetic transcripts,
 ruff check . && ruff format --check .
 ```
 
-CI runs the tests on Ubuntu and macOS with Python 3.11 to 3.13. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
+CI runs the tests on Ubuntu and macOS with Python 3.11 to 3.13, and on Windows with Python 3.12 (D37). See [CONTRIBUTING.md](CONTRIBUTING.md) for the
 guidelines and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 | Path | What |
