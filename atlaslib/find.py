@@ -17,6 +17,7 @@ import os
 import re
 import sys
 from collections import Counter
+from pathlib import Path
 
 from atlaslib.core import read_jsonl, work_paths
 
@@ -317,6 +318,8 @@ def cmd_find(cfg, args):
     if not words:
         print("error: empty search term", file=sys.stderr)
         return 2
+    if getattr(args, "current", False):
+        return cmd_find_current(cfg, args, words)
     ranked = getattr(args, "ranked", False)
     per_session = getattr(args, "per_session", 1)
     if per_session < 1:
@@ -407,3 +410,158 @@ def coverage_report(stats, terms, paths_file, full_path_hit):
         return f"  [lacks: {', '.join(missing)}]" if missing else ""
 
     return lacks
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Current-decision lookup (D34): `find --current`. Separate from the legacy and ranked paths above, which are
+# unchanged. Only explicitly labelled lines can be current; ordinary prose never is.
+# ---------------------------------------------------------------------------------------------------------------
+
+STATUS_LABELS = ("current", "superseded", "rejected", "proposed", "uncertain")
+_LABEL_ALT = "|".join(STATUS_LABELS)
+# A label sits at the start of a line after optional indentation and at most one list marker, as `Label:`,
+# `**Label:**`, `**Label**:` or the `__` variants. Anything else, including "current" inside prose, is not a label.
+STATUS_RE = re.compile(
+    r"^\s*(?:[-*+]\s+|\d{1,3}[.)]\s+)?"
+    r"(?:(\*\*|__)(" + _LABEL_ALT + r")(?::\1|\1:)|(" + _LABEL_ALT + r"):)"
+    r"(?=\s|$)\s*(.*)$",
+    re.I,
+)
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s")
+CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot):[^\]\s]+[^\]]*\]")
+
+
+def classify_status(line):
+    """(label, payload) for a status-labelled line (docs/knowledge-format.md, Status labels), else None."""
+    m = STATUS_RE.match(line)
+    if not m:
+        return None
+    return (m.group(2) or m.group(3)).lower(), m.group(4).strip()
+
+
+def labelled_lines(body):
+    """Status of each non-heading line outside code fences in one md_sections body.
+
+    Returns [(line no, label or None, payload or text)] in order. An indented, non-list line right after a
+    labelled line continues that entry (a wrapped bullet) and is appended to its payload, not listed itself; a
+    label never carries over to the next list item."""
+    out, fence = [], None
+    for n, text in body:
+        m = FENCE_RE.match(text)
+        if m:
+            mark = m.group(1)
+            fence = None if fence == mark else (fence or mark)
+            continue
+        if fence or HEADING_RE.match(text) or not text.strip():
+            continue
+        status = classify_status(text)
+        if status:
+            out.append((n, status[0], status[1]))
+        elif out and out[-1][1] and text[:1] in " \t" and not LIST_ITEM_RE.match(text):
+            n0, label, payload = out[-1]
+            out[-1] = (n0, label, payload + " " + text.strip())
+        else:
+            out.append((n, None, text.strip()))
+    return out
+
+
+def find_current(kdir, words, home):
+    """Sections of top-level knowledge/*.md with a declared current entry for the query (D34).
+
+    exact: one `Current` line whose heading path plus payload contains every word; status labels are not scored
+        and no other line can supply a missing word.
+    conflicts: sections with two or more `Current` lines, one of which matches.
+    partial: sections that contain every word only when superseded, rejected, proposed, uncertain or unmarked lines
+        are included; each carries its current entries as context and the words a single current entry lacks.
+    Each hit: {rel, start, path, current: [(line, payload, cited)]}; exact adds line, payload, cited; partial adds
+    matched: [(line, label)] and lacks: [words]. Groups are sorted by file and line."""
+    exact, conflicts, partial = [], [], []
+    for md in sorted(Path(kdir).glob("*.md")):
+        with open(md, encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+        rel = os.path.relpath(md, home)
+        for start, path, body in md_sections(lines):
+            heading_text = " ".join(path).lower()
+            entries = labelled_lines(body)
+            current = [(n, p, bool(CITATION_RE.search(p))) for n, label, p in entries if label == "current"]
+            matching = [c for c in current if all(w in heading_text + "\n" + c[1].lower() for w in words)]
+            hit = {"rel": rel, "start": start, "path": path, "current": current}
+            if len(current) > 1 and matching:
+                conflicts.append(hit)
+                continue
+            if matching:
+                n, payload, cited = matching[0]
+                exact.append({**hit, "line": n, "payload": payload, "cited": cited})
+                continue
+            everything = heading_text + "\n" + "\n".join(p.lower() for _, _, p in entries)
+            if all(w in everything for w in words):
+                matched = [(n, label or "unmarked") for n, label, p in entries if any(w in p.lower() for w in words)]
+                own = current[0][1].lower() if len(current) == 1 else ""
+                lacks = [w for w in words if w not in heading_text + "\n" + own]
+                partial.append({**hit, "matched": matched, "lacks": lacks})
+    return {"exact": exact, "conflicts": conflicts, "partial": partial}
+
+
+def _cite_label(cited):
+    return "citation present, not checked" if cited else "unverified: no citation"
+
+
+def _section_name(hit):
+    shown = hit["path"][1:] if len(hit["path"]) > 1 else hit["path"]
+    return " > ".join(shown) or "(top of file)"
+
+
+def cmd_find_current(cfg, args, words):
+    """`find --current` output: exact answers, conflicts, then partial matches, each sorted by file and line."""
+    if getattr(args, "ranked", False) or getattr(args, "per_session", 1) != 1:
+        print("error: --current cannot be combined with --ranked or --per-session", file=sys.stderr)
+        return 2
+    if args.limit < 1:
+        print("error: --limit must be at least 1", file=sys.stderr)
+        return 2
+    res = find_current(cfg["project"]["knowledge_dir"], words, cfg["home"])
+    exact, conflicts, partial = res["exact"], res["conflicts"], res["partial"]
+    query = " ".join(args.term)
+    if exact:
+        print(f"== current: {len(exact)} sections with a declared current entry containing every word")
+        for h in exact[: args.limit]:
+            print(f"  {h['rel']}:{h['line']}  {_section_name(h)}  [current; {_cite_label(h['cited'])}]")
+            print(f"      {snippet(h['payload'], words)}")
+        more(len(exact), args.limit)
+        if len(exact) > 1:
+            print(
+                f"  note: {len(exact)} sections declare a current entry for this query. If they describe the same "
+                "decision, they conflict: open each before applying one."
+            )
+    if conflicts:
+        print(f"== conflict: {len(conflicts)} sections with more than one current entry (resolve before applying)")
+        for h in conflicts[: args.limit]:
+            print(f"  {h['rel']}:{h['start']}  {_section_name(h)}")
+            for n, payload, cited in h["current"]:
+                print(f"      {h['rel']}:{n}  [current; {_cite_label(cited)}]  {snippet(payload, words)}")
+        more(len(conflicts), args.limit)
+    if partial:
+        print(
+            f"== partial — verify section: {len(partial)} sections contain every word only together with "
+            "superseded, rejected, proposed, uncertain or unmarked lines"
+        )
+        for h in partial[: args.limit]:
+            print(f"  {h['rel']}:{h['start']}  {_section_name(h)}")
+            print("      matched in: " + ", ".join(f":{n} {label}" for n, label in h["matched"]))
+            if len(h["current"]) == 1:
+                n, payload, cited = h["current"][0]
+                lacks = f"; it does not contain: {', '.join(h['lacks'])}" if h["lacks"] else ""
+                print(f"      current entry {h['rel']}:{n}  [{_cite_label(cited)}]{lacks}")
+                print(f"          {snippet(payload, words)}")
+            elif h["current"]:
+                print("      conflict: " + ", ".join(f"{h['rel']}:{n}" for n, _, _ in h["current"]))
+            else:
+                print("      no declared current entry in this section")
+        more(len(partial), args.limit)
+    if not exact:
+        print(
+            f"No declared current entry matches every word of '{query}'. Don't treat a historical line as current; "
+            f"open the sections above or search the history with: researchatlas find {query}"
+        )
+    print("Current entries are declared by the knowledge files; open the section before applying one.")
+    return 0

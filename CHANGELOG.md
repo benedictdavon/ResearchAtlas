@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   `researchatlas state` checks these pages read-only and reports stale reads, missing or orphan handovers, project
   mismatches, finished tasks still listed as active, unsupported completions and the last observation of running
   jobs (D33). The curator prompts describe the coordinator's merge.
+- `find --current` answers "which decision applies now" from entries labelled `Current:` in the knowledge files. It
+  never presents a superseded, rejected, proposed, uncertain or unlabelled line as the answer, reports two current
+  entries under one heading as a conflict, flags current entries without a citation as unverified, and lists
+  sections that match only with historical lines separately (D34). Ordinary `find`, `--ranked` and
+  `--per-session` are unchanged.
 - `find --per-session N` shows up to N matching messages per transcript, and experimental `find --ranked` ranks
   knowledge sections and session messages with BM25 instead of requiring every word (D30). Defaults are unchanged.
 - LongMemEval Phase 3 evaluation harness (`evaluation/longmemeval/phase3.py`): context-allocation policies, a

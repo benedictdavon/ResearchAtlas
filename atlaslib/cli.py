@@ -113,6 +113,12 @@ def main(argv=None):
         help="experimental: rank knowledge sections and session messages by BM25 and drop the all-words rule "
         "for them; paths still need every word (docs/cli.md, find; D30)",
     )
+    p.add_argument(
+        "--current",
+        action="store_true",
+        help="show only decisions explicitly labelled Current in knowledge/*.md; conflicts and matches that rely on "
+        "historical lines are reported separately (docs/cli.md, find --current; D34)",
+    )
     p.set_defaults(func=cmd_find)
 
     p = sub.add_parser(

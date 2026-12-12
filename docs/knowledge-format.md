@@ -43,6 +43,38 @@ start to scatter. Templates for every file: [templates/working-memory/](template
 - **Unsure means open.** Anything unclear, or two sources that disagree, goes to `open_questions.md` instead of
   being guessed.
 
+## Status labels
+
+`find --current` (D34) treats a line as a decision's status only when it starts, after optional indentation and one
+list marker, with one of these labels followed by a colon, plain or bold: `Current:`, `**Current:**`,
+`**Current**:` (any case). Prose that mentions "current" is never a label, nor is a label inside a code fence, a
+heading or a quote.
+
+| Label | Meaning | Shown by `--current` as |
+|---|---|---|
+| `Current` | the answer that applies now | the answer (one per heading) |
+| `Superseded` | an earlier answer, with date and replacement | history, never the answer |
+| `Rejected` | an alternative that was considered and refused | history |
+| `Proposed` | not accepted yet (branch-only proposals stay in the task handover) | history |
+| `Uncertain` | a claim with unresolved evidence | history |
+
+```markdown
+## Benchmark validation split
+- **Current:** Use split B with seed 937. Verified 2026-12-11. [file:config/eval.toml]
+- **Superseded:** Split A was replaced by B on 2026-12-11. [file:reports/change.md]
+- **Rejected:** Split C overlaps the evaluation set. [file:reports/leakage.md]
+```
+
+- One heading per decision that can change independently; the current one-line answer first, with its citation on
+  that line (an indented continuation line of the same bullet counts as part of it).
+- A label describes only its own entry; it never carries over to later lines. Unlabelled lines stay searchable with
+  ordinary `find` but are never a current answer.
+- Two `Current` lines under one heading are a conflict and are reported as such. Split independent decisions into
+  separate headings, or move a real conflict to `open_questions.md` §3.
+- A `Current` line without a citation is reported as unverified. A citation is not proof that its target exists or
+  supports the claim.
+- Older files without labels keep working; there is no need for a bulk rewrite.
+
 ## Citations
 
 Every claim ends with at least one source:

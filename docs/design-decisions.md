@@ -304,3 +304,21 @@ the original project.
   state page from transcripts (would turn old "running" observations into current facts).
 - **Limits:** the check cannot see whether a job is alive, whether a cited artifact supports a claim, or whether an
   agent followed the procedure; the last is measured separately (P6).
+
+### D34 — `find --current`: an opt-in lookup of explicitly labelled current decisions
+- **Why:** default and ranked `find` show the three best-matching lines of a section. With one current line and
+  three superseded lines that repeat the query words, both modes showed only the superseded lines
+  ([findings](project-memory-findings.md) §2, reproduction R1). The entries were labelled correctly; the search
+  hid the usable answer because older rows had more matching words.
+- **Decision:** `find --current` reads only top-level `knowledge/*.md`. A line is a status only when it starts with
+  `Current:`, `Superseded:`, `Rejected:`, `Proposed:` or `Uncertain:` (plain or bold, after at most one list
+  marker), outside fences, headings and quotes. A section answers only when its single `Current` line plus the
+  heading path contains every query word; the label is not scored and no other line may supply a word. Two current
+  lines are a conflict. Matches that need historical or unlabelled lines are listed separately with the words the
+  current entry lacks. Missing citations are labelled `unverified`. Nothing is chosen by date, file name, word
+  count or provider.
+- **Alternatives:** demoting `Superseded` lines in the default ranking (changes D26/D30 output that evaluations and
+  agents depend on); inferring status from dates or "superseded by" prose (guesses); a status database (D3).
+- **Status:** opt-in. Default, ranked and multi-hit `find` are byte-identical
+  (tests/test_legacy_snapshots.py). It does not detect two differently worded headings that describe one decision;
+  several answers trigger a note instead.

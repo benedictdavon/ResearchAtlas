@@ -18,6 +18,7 @@ class DemoTests(unittest.TestCase):
         self.assertIn("New sessions (not reviewed): 1", out)
         self.assertIn("exp014-cnn-site  owner worker-1  status waiting", out)
         self.assertIn("warnings: 0", out)
+        self.assertRegex(out, r"decisions\.md:6  Evaluation split  \[current; citation present, not checked\]")
         self.assertRegex(out, r"missing\s+\S+/research/birdsong/data/raw/2026-03-field\s+<- INDEX\.md:\d+")
         self.assertRegex(out, r"\S+/archive/birdsong/2026-03-field")
 

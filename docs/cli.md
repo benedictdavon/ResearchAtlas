@@ -117,6 +117,7 @@ Any unknown, ambiguous or (with `--report`) unlisted id aborts the whole command
 
 ```
 researchatlas find WORD ... [--limit N] [--per-session N] [--ranked]
+researchatlas find --current WORD ... [--limit N]
 ```
 
 Case-insensitive search in three groups, each limited to `N` results (default 10):
@@ -146,6 +147,29 @@ Two experimental options change the knowledge and session groups (D30). Without 
 - `--per-session 1` (the default) uses the legacy search, which also counts the header block above a transcript's
   first message; `--per-session 2` or more skips it. A transcript that matches only in its header therefore shows up
   at 1 and not at 2.
+
+### `find --current`
+
+Answers "which decision applies now?" from entries the knowledge files explicitly label (D34,
+[knowledge-format.md](knowledge-format.md#status-labels)). Ordinary `find` can still lead with superseded material,
+because it ranks by matching words; `--current` never lets a historical line stand in for the answer. It reads only
+top-level `knowledge/*.md` (no sessions, paths or `handovers/`) and prints up to three groups, each sorted by file and
+line and limited by `--limit`:
+
+1. `== current:` sections with exactly one `Current` line whose heading path plus that line contain every word.
+   Each shows `file:line  heading  [current; citation present, not checked]` or `[current; unverified: no
+   citation]`, then the entry. When several sections answer, a note says they conflict if they describe the same
+   decision. A citation is not opened or checked.
+2. `== conflict:` sections with two or more `Current` lines, with every location. Neither is chosen; dates, file
+   names and word counts never decide.
+3. `== partial — verify section:` sections that contain every word only together with superseded, rejected,
+   proposed, uncertain or unmarked lines. Shows which lines matched and the section's current entry, if any, with
+   the query words it does not contain. A query for a retired identifier lands here: the replacement is shown as
+   context, never as having that identifier.
+
+Without a group-1 answer it says `No declared current entry matches every word` and points to ordinary `find`.
+`--current` cannot be combined with `--ranked` or `--per-session N` (N ≠ 1), and `--limit` must be at least 1
+(exit 2). It writes nothing. Open the section before applying a decision.
 
 ## `state`
 

@@ -9,14 +9,14 @@ provider should be able to resume from this page without the original chat. Upda
 |---|---|---|
 | P0 baseline | done | R1–R4 reproduced; legacy CLI output frozen in `tests/golden/legacy_cli.txt` |
 | P1 working memory | done | convention, templates, demo example, `researchatlas state` (D33) |
-| P2 `find --current` | pending | |
+| P2 `find --current` | done | opt-in, labelled lines only; legacy output byte-identical (D34) |
 | P3 T3 replay ingestion | pending | |
 | P4 cross-platform paths | pending | |
 | P5 cache and recovery | pending | |
 | P6 offline evaluation | pending | |
 | P7 optional extensions | not started by design | assessment only |
 
-**Next safe action:** start P2.
+**Next safe action:** start P3.
 
 ## Environment
 
@@ -98,3 +98,22 @@ except the pre-existing plan doc.
 
 Limit: the merge in the two-worker test is the documented procedure applied by a test helper; whether an agent
 follows it is a P6 question.
+
+## P2 — `find --current` (D34)
+
+Files: `atlaslib/find.py` (new block after the ranked code: `classify_status`, `labelled_lines`, `find_current`,
+`cmd_find_current`; legacy and ranked functions untouched), `atlaslib/cli.py` (`--current`), docs/cli.md,
+docs/knowledge-format.md (Status labels), D34, changelog, demo step `find --current evaluation split`.
+
+Tests: `tests/test_find_current.py` (14) covering every row of the plan's P2 table: exact beats three high-overlap
+superseded rows; R1 verbatim gives a partial warning, the B line, `unverified: no citation` and "does not contain:
+benchmark"; conflict lists both lines; unlabelled prose, fenced labels, proposed/rejected/uncertain never answer;
+retired identifier is never attributed to the replacement; project isolation across two configs; sessions, paths
+and handovers are not read; long lines, `--limit 1`, omitted counts, invalid combinations (exit 2), repeated
+calls identical and nothing written; empty knowledge dir; same decision in two files; wrapped bullet keeps its
+citation. Legacy control: `tests/test_legacy_snapshots.py` unchanged and passing.
+
+Observed while testing: on native Windows, piping or redirecting CLI output crashes on `✓` (stdout cp1252). Listed
+for P4.
+
+Results: Windows 272 run, failure set identical to baseline; WSL 272 OK; ruff clean except the pre-existing plan doc.

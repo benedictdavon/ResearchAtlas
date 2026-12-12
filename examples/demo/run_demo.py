@@ -298,6 +298,7 @@ def main():
         heading("3. A new agent session starts: it checks the working state, then asks where the labels are")
         run(home, "state")
         run(home, "find", "labels")
+        run(home, "find", "--current", "evaluation", "split")
 
         heading("4. A week later: the raw recordings move to the archive share, and a new session records it")
         later_session(world, bs)
