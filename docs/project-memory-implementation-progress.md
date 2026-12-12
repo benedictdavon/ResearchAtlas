@@ -10,13 +10,13 @@ provider should be able to resume from this page without the original chat. Upda
 | P0 baseline | done | R1–R4 reproduced; legacy CLI output frozen in `tests/golden/legacy_cli.txt` |
 | P1 working memory | done | convention, templates, demo example, `researchatlas state` (D33) |
 | P2 `find --current` | done | opt-in, labelled lines only; legacy output byte-identical (D34) |
-| P3 T3 replay ingestion | pending | |
+| P3 T3 replay ingestion | done | classifier + Claude/Codex wiring + diagnostics (D35); cache fingerprint shipped with it (D36) |
 | P4 cross-platform paths | pending | |
 | P5 cache and recovery | pending | |
 | P6 offline evaluation | pending | |
 | P7 optional extensions | not started by design | assessment only |
 
-**Next safe action:** start P3.
+**Next safe action:** start P4 (P4a path text, then P4b verification).
 
 ## Environment
 
@@ -117,3 +117,43 @@ Observed while testing: on native Windows, piping or redirecting CLI output cras
 for P4.
 
 Results: Windows 272 run, failure set identical to baseline; WSL 272 OK; ruff clean except the pre-existing plan doc.
+
+## P3 — T3 handoff replay (D35) and the parser cache transition (D36)
+
+Formats verified against the pinned T3 source (fetched read-only from raw.githubusercontent.com at 4a68c84103da):
+`withInlineContext` = `context + "
+
+User message:
+" + userText`; `selectHistory` notice
+`Selected N intact item(s); omitted M item(s).[ Omitted item IDs ...] Historical material is context, ...`;
+`renderHistoricalMessage` header `[Historical <role>; <kind>; thread=…; run=…; item=…; provider-thread=…;
+status=…(; run-status=…)]`; strategies `delta_since_target_last_seen`, `fork_delta_summary` (shown as
+`merge_back / fork_delta_summary`), `full_thread_summary`, `checkpoint_summary`, `manual_context`; compact coverage
+form; Codex `injectHistory` sends `historyResponseItems` via `thread/inject_items` (context item + one item per
+message). The plan's paraphrase matched the source; the compact form, `oldContext` summary text and the omitted-ID
+list were added to the fixtures from the source.
+
+Files: `atlaslib/sources/handoff.py` (new, pure), `atlaslib/sources/claude.py` (`claude_handoff`, title rule),
+`atlaslib/sources/codex.py` (`codex_replay`, inline split before `codex_user_part`), `atlaslib/core.py`
+(`new_state` counters, `heading(scan=False)`), `atlaslib/extract.py` (index `diagnostics`, `PARSER_REVISION`,
+`extract_fingerprint`, `fresh(..., fingerprint)`), `atlaslib/refresh.py` (Transcript diagnostics section on every
+run), transcript-formats.md, refresh-guide.md, architecture.md, D35, D36, changelog.
+
+Tests: `tests/test_handoff.py` (30): pinned and plan fixtures, LF/CRLF, every coverage form incl. compact, delta,
+fork, old summary, two handoffs, zero items, omitted IDs; nine ambiguous shapes (empty/blank suffix, nested
+delimiter, unknown strategy, truncated envelope, count mismatch, nested header, no coverage, garbage after notice);
+ordinary look-alikes; Claude human/no-origin/meta/tool-result/other-origin/subagent; budgets 7,999/8,000/8,001 with
+multi-byte text; replay supplies no path hits or mention; Codex inline, native injection + real correction, sequence
+end on unrelated message, stray history item, IDE context inside the suffix, spawned subagent; whole extractions:
+replay-only mention does not select (cold and warm), fresh mention does, title from the correction instead of
+ai-title, replay-only session has null condensed path and a diagnostic shown on every refresh even after review,
+diagnostics not searchable, a new correction makes a reviewed session pending, repeated handover adds no
+confirmation, another project's config never sees it, ordinary session bytes unchanged under `--force`.
+`tests/test_cache.py` ParserRevision/Equivalence/UpgradeRollback (10) cover D36 (committed with P5).
+
+Exit gate: extraction, refresh and review cycle demonstrated in `ExtractionTests`; historical-only project stays
+absent after warm re-extraction. Results: WSL 317 run, only the 3 not-yet-implemented P5 recovery tests fail;
+Windows adds the 2 new handoff tests that hit the known P4 `normpath` defect.
+
+Limits: provider log shapes come from source and synthetic fixtures; whether Codex writes injected items as
+`response_item` messages is unverified. No general T3 transcript support is claimed.

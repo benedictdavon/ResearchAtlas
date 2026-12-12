@@ -322,3 +322,34 @@ the original project.
 - **Status:** opt-in. Default, ranked and multi-hit `find` are byte-identical
   (tests/test_legacy_snapshots.py). It does not detect two differently worded headings that describe one decision;
   several answers trigger a note instead.
+
+### D35 — Separate T3 Code handoff replay from fresh user text before anything else reads it
+- **Why:** T3 Code puts earlier turns in front of the new prompt (`<history>\n\nUser message:\n<new text>`) or
+  injects them as separate Codex items. With an 18,000-character history and an 8,000-character user-text limit,
+  the Claude and Codex readers kept the old instruction and cut off the new correction, and an origin-less Claude
+  record lost both ([findings](project-memory-findings.md) §3, reproduction R2). Replayed text also fed titles,
+  user counts, path hits and mention-based project selection.
+- **Decision:** one pure classifier (`atlaslib/sources/handoff.py`) labels text `ordinary`, `inline`, `replay` or
+  `ambiguous` using the formats at T3 Code 4a68c84103da. A split is trusted only when the whole envelope checks out:
+  known strategy, coverage line, exactly one notice, the declared number of historical items, exactly one
+  delimiter, non-empty suffix. Claude and Codex readers then keep only the live suffix; whether it is a user message
+  still comes only from provider metadata (Claude `origin.kind`, `isMeta`; Codex role). Replay is never written,
+  counted, titled, path-scanned or used for selection. Origin-less inline text is kept as a labelled unverified
+  lead. Ambiguous text becomes an index diagnostic that `refresh` shows on every run, with a bounded excerpt outside
+  every searchable file.
+- **Alternatives:** truncating from the end instead of the start (keeps the correction but still indexes the
+  history as the user's words); a T3 database reader (the plan forbids the private database, roadmap P7);
+  deduplicating by text across sessions (would merge distinct real repetitions).
+- **Limits:** shapes are from source and synthetic fixtures; how Codex records injected items in rollouts is
+  assumed. A user who pastes a perfect envelope loses its history part from the condensed text (counted as inline).
+  Claude text blocks inside list content remain unread, as before.
+
+### D36 — Extraction cache keys include a parser revision and a settings fingerprint
+- **Why:** `extract` reused a session when the raw file's size and mtime were unchanged. A parser fix such as D35
+  does not touch the transcript, so an upgraded atlas would have kept serving the old, damaged condensed text; a
+  configuration change had the same blind spot, including for cached negative results.
+- **Decision:** `PARSER_REVISION` (in `extract.py`, bumped with any change to condensed output) plus the source
+  settings, project selection rules, path roots and limits are hashed with canonical JSON and SHA-256 into a
+  16-hex `fingerprint` stored on every `sessions.jsonl` and `unselected.jsonl` row. A missing or different
+  fingerprint means re-parse. The atlas home and work/knowledge folders are not part of it. Review status is
+  untouched: an unchanged condensed file keeps its digest and its review; changed text becomes pending.

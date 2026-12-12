@@ -204,6 +204,31 @@ def cmd_refresh(cfg, args):
         if len(hits) > FEEDBACK_CAP:
             print(f"      ({len(hits) - FEEDBACK_CAP} more)")
 
+    # Transcript diagnostics (D35): ambiguous or unattributed T3 handoffs. Shown on every refresh, reviewed or not,
+    # because a session whose only content is a diagnostic has no condensed text, so its review digest cannot change.
+    diag = [
+        r
+        for r in index
+        if (r.get("diagnostics") or {}).get("t3_ambiguous") or (r.get("diagnostics") or {}).get("t3_unattributed")
+    ]
+    print()
+    print(
+        f"Transcript diagnostics (shown on every refresh): {len(diag)}"
+        + (
+            " — T3 handoff text that could not be attributed; nothing from it entered the condensed files"
+            if diag
+            else ""
+        )
+    )
+    for rec in diag:
+        d = rec["diagnostics"]
+        print(
+            f"  {session_key(rec)}  T3 handoff: {d['t3_ambiguous']} ambiguous, {d['t3_unattributed']} unverified "
+            f"lead(s), {d['t3_inline']} trusted inline, {d['t3_replayed_items']} replayed item(s) not indexed"
+        )
+        for text in d.get("notes", []):
+            print(f"      {text}")
+
     # Step 3b: cited paths.
     cited = cited_paths(cfg)
     abbrev_roots = {v.rstrip("/") for v in cfg["knowledge"]["abbreviations"].values()}

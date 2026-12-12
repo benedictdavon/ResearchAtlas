@@ -3,6 +3,7 @@
 See docs/cli.md, extract.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -12,6 +13,29 @@ from pathlib import Path
 
 from atlaslib.core import _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
 from atlaslib.sources import SOURCES
+
+# Bump whenever a source's condense() can emit different text, counts, titles or path hits for an unchanged
+# transcript. Rows written by an older revision (or with no fingerprint at all) are re-parsed (D36).
+#   1: release 0.1.2 and earlier (implicit)
+#   2: T3 handoff separation (D35)
+PARSER_REVISION = 2
+
+
+def extract_fingerprint(cfg):
+    """16-hex digest of everything that shapes extraction output besides the raw transcript: the parser revision,
+    the source settings, project selection rules, path roots and text limits (D36). Canonical JSON and SHA-256, so
+    it is stable across runs and hosts; the atlas home, work and knowledge folders are deliberately left out, so a
+    moved home keeps its cache. Only the digest is stored."""
+    proj = cfg["project"]
+    relevant = {
+        "parser": PARSER_REVISION,
+        "sources": cfg.get("sources", {}),
+        "project": {k: proj.get(k, []) for k in ("roots", "cwd_also", "exclude_cwd", "exclude_ids")},
+        "path_roots": cfg["paths"]["roots"],
+        "limits": cfg["limits"],
+    }
+    blob = json.dumps(relevant, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
 def discover_candidates(cfg, codex_paths=None, skipped=None):
@@ -73,9 +97,14 @@ def raw_mentions(path, needles):
     return any(n in data for n in needles)
 
 
-def fresh(rec, c):
-    """Index record still matches the raw file (size and mtime)."""
-    return rec.get("raw_size") == c["size"] and rec.get("raw_mtime") == c["mtime"]
+def fresh(rec, c, fingerprint=None):
+    """Index or cache record still matches the raw file (size and mtime) and was written with the same parser
+    revision and extraction settings (D36). A record without a fingerprint is never fresh when one is given."""
+    return (
+        rec.get("raw_size") == c["size"]
+        and rec.get("raw_mtime") == c["mtime"]
+        and (fingerprint is None or rec.get("fingerprint") == fingerprint)
+    )
 
 
 def outputs_exist(rec, pathhits_dir, home):
@@ -151,7 +180,7 @@ def finalize(c, st, sel_by, ctx):
     if st["body"].exists():
         os.remove(st["body"])
     write_pathhits(c, st, ctx["pathhits_dir"])
-    return {
+    rec = {
         "source": c["source"],
         "id": c["id"],
         "short_id": c["short"],
@@ -168,7 +197,19 @@ def finalize(c, st, sel_by, ctx):
         "raw_size": c["size"],
         "raw_mtime": c["mtime"],
         "cli_version": cli,
+        "fingerprint": ctx["fingerprint"],
     }
+    t3 = st.get("t3") or {}
+    if any(t3.get(k) for k in ("inline", "replayed", "ambiguous", "unattributed")):
+        # D35: kept out of the condensed text, path hits and titles; refresh shows unresolved ones every run.
+        rec["diagnostics"] = {
+            "t3_inline": t3["inline"],
+            "t3_replayed_items": t3["replayed"],
+            "t3_ambiguous": t3["ambiguous"],
+            "t3_unattributed": t3["unattributed"],
+            "notes": t3["notes"],
+        }
+    return rec
 
 
 def remove_stale(folder, keep, pattern):
@@ -191,7 +232,9 @@ def cmd_extract(cfg, args):
         "rx": path_regex(cfg["paths"]["roots"]),
         "rx_proj": path_regex(cfg["project"]["roots"]),
         "lim": cfg["limits"],
+        "fingerprint": extract_fingerprint(cfg),
     }
+    fp = ctx["fingerprint"]
     ctx["sessions_dir"].mkdir(parents=True, exist_ok=True)
     ctx["pathhits_dir"].mkdir(parents=True, exist_ok=True)
     unsel_path = wp["work"] / "unselected.jsonl"
@@ -217,13 +260,13 @@ def cmd_extract(cfg, args):
             not args.force
             and pr
             and pr.get("selected_by") == "mention"
-            and fresh(pr, c)
+            and fresh(pr, c, fp)
             and outputs_exist(pr, ctx["pathhits_dir"], ctx["home"])
         ):
             sel[key] = "mention"
             continue
         cr = cache.get(key)
-        if not args.force and cr and fresh(cr, c):
+        if not args.force and cr and fresh(cr, c, fp):
             stats["unselected_cached"] += 1
             unsel[key] = cr
             continue
@@ -242,7 +285,13 @@ def cmd_extract(cfg, args):
         else:
             os.remove(st["body"])
             stats["unselected_parsed"] += 1
-            unsel[key] = {"source": c["source"], "id": c["id"], "raw_size": c["size"], "raw_mtime": c["mtime"]}
+            unsel[key] = {
+                "source": c["source"],
+                "id": c["id"],
+                "raw_size": c["size"],
+                "raw_mtime": c["mtime"],
+                "fingerprint": fp,
+            }
 
     # Final stage: reuse or parse each selected session, write outputs.
     rows, reused, n_parsed = [], 0, 0
@@ -255,7 +304,7 @@ def cmd_extract(cfg, args):
             c["key"] not in parsed
             and not args.force
             and pr
-            and fresh(pr, c)
+            and fresh(pr, c, fp)
             and outputs_exist(pr, ctx["pathhits_dir"], ctx["home"])
         ):
             rec = dict(pr)

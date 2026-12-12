@@ -98,8 +98,9 @@ source-independent. Adding a source means adding a module and one registry entry
 
 **`sessions.jsonl`**, one record per selected session: `source`, `id`, `short_id`, `kind`, `parent_id`, `cwd`,
 `start`, `end`, `title`, `n_user_msgs`, `selected_by` (`cwd`, `parent` or `mention`), `condensed_path`, `raw_path`,
-`raw_size`, `raw_mtime`, `cli_version`. Sessions without any kept text have `condensed_path: null` but still
-contribute path hits.
+`raw_size`, `raw_mtime`, `cli_version`, `fingerprint` (parser revision and extraction settings, D36), and, only
+when a T3 handoff was seen, `diagnostics` (`t3_inline`, `t3_replayed_items`, `t3_ambiguous`, `t3_unattributed`,
+`notes`; D35). Sessions without any kept text have `condensed_path: null` but still contribute path hits.
 
 **`pathhits/<source>_<shortid>.json`**: the absolute paths under `[paths].roots` found in one session, with
 mention counts. Written by `extract` so transcripts are parsed only once (D17).

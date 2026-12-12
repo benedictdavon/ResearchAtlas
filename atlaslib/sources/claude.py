@@ -19,6 +19,7 @@ from atlaslib.core import (
     truncate,
     walk_jsonl,
 )
+from atlaslib.sources import handoff
 
 NAME = "claude"
 CLAUDE_DROP_PREFIXES = (
@@ -83,6 +84,10 @@ def claude_user_record(st, rec, subagent, lim):
     origin = (rec.get("origin") or {}).get("kind")
     ts = parse_ts(rec.get("timestamp"))
     if isinstance(c, str):
+        h = handoff.classify_text(c)
+        if h.outcome != handoff.ORDINARY:
+            claude_handoff(st, rec, h, c, origin, subagent, ts, lim)
+            return
         if origin == "human":
             if not c.lstrip().startswith(CLAUDE_DROP_PREFIXES):
                 heading(st, "USER", ts, c, lim["user_text"])
@@ -106,6 +111,42 @@ def claude_user_record(st, rec, subagent, lim):
                 for v in (tur.get("stdout"), tur.get("stderr"), f.get("content")):
                     if isinstance(v, str) and v and v not in tc:
                         scan_paths(v, st["rx"], st["hits"])
+
+
+UNVERIFIED_LEAD = "UNVERIFIED LEAD (T3 handoff without origin)"
+
+
+def claude_handoff(st, rec, h, text, origin, subagent, ts, lim):
+    """A string user record that looks like a T3 context handoff (sources/handoff.py, D35).
+
+    Only the live suffix of a trusted inline envelope is kept, and only provider metadata decides whether it is the
+    user's: human origin (or a subagent's first origin-less task) gives USER / TASK; an origin-less, non-meta record
+    gives an unverified lead that counts no user message, adds no path hits and selects nothing. Replayed history is
+    never written. Anything ambiguous becomes a diagnostic for refresh. Other origins and meta records stay dropped.
+    """
+    is_task = subagent and not st["task_done"] and origin is None and not rec.get("isMeta")
+    if origin != "human" and not is_task:
+        if origin is None and not rec.get("isMeta"):
+            if h.outcome == handoff.INLINE:
+                handoff.note(st, "unattributed", "T3 inline handoff in a record without origin")
+                st["t3"]["replayed"] += h.items
+                heading(st, UNVERIFIED_LEAD, ts, h.live, lim["user_text"], scan=False)
+            else:
+                handoff.note(st, "ambiguous", f"{h.reason} (record without origin)", text)
+        return
+    if h.outcome != handoff.INLINE:
+        reason = "T3 history in a Claude prompt without a User message delimiter" if h.outcome == "replay" else h.reason
+        handoff.note(st, "ambiguous", reason, text)
+        return
+    handoff.note(st, "inline", h.reason)
+    st["t3"]["replayed"] += h.items
+    if st["n_user"] == 0:
+        st["title_from_replay"] = True  # an ai-title of this session may summarise the replayed history
+    if is_task:
+        st["task_done"] = True
+        heading(st, "TASK (from parent)", ts, h.live, lim["user_text"])
+    elif not h.live.lstrip().startswith(CLAUDE_DROP_PREFIXES):
+        heading(st, "USER", ts, h.live, lim["user_text"])
 
 
 def claude_condense(path, subagent, rx, rx_proj, lim, body_path):
@@ -209,5 +250,6 @@ def condense(c, ctx, body_path):
 
 
 def title(c, st, ctx):
-    """Last ai-title record in the file."""
-    return st["title"]
+    """Last ai-title record in the file, unless the first prompt was a T3 handoff: Claude may have titled the
+    replayed history, so the first live user text names the session instead (D35)."""
+    return None if st.get("title_from_replay") else st["title"]

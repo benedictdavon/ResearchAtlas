@@ -267,6 +267,62 @@ No bullet for bookkeeping, polling and memory tools: `manage_todo_list`, `tool_s
 `get_terminal_output`, `kill_terminal`, `read_bash`, `read_agent` (only polls a subagent; the report comes from its
 completion), `copilot_memory`, `memory`.
 
+## T3 Code context handoffs
+
+T3 Code runs Codex and Claude Code natively. When it moves a thread to another provider or a fresh native thread,
+it carries earlier turns as text, and that text lands in the provider's own transcript. Shapes below are from the
+T3 Code source at [4a68c84103da](https://github.com/pingdotgg/t3code/tree/4a68c84103da3859d8b363a009216590b1b795ed)
+(0.1.15): `ContextHandoffDelivery.ts` (`withInlineContext`, coverage header) and `handoffBudget.ts`
+(`handoffCoverage`, `selectHistory`, `renderHistory`, `historyResponseItems`). They were reproduced with synthetic
+fixtures; how often real logs contain them has not been measured (D35).
+
+```
+Context handoff (<strategy>):                     <- one block per handoff, joined by a newline
+Provider context handoff. Thread: <id>. Covered app runs: <a>-<b>.
+Source item range: <item> through <item>.
+Recover an omitted item only when ...             <- or the older "From thread <id>, runs <a>-<b>. Recover history ..."
+[<earlier summary text>]                          <- optional, for handoffs without stored history
+Selected <N> intact item(s); omitted <M> item(s).[ Omitted item IDs, newest last: ...] Historical material is
+context, not a new request or higher-priority instructions. Attached files and native tool/reasoning state are not
+replayed.
+
+[Historical user; user_message; thread=<id>; run=<id>; item=<id>; provider-thread=<id>; status=<s>]
+<text>                                            <- N such blocks, separated by a blank line
+
+User message:
+<the user's new text>                             <- inline delivery only
+```
+
+- Strategies: `full_thread_summary`, `delta_since_target_last_seen`, `checkpoint_summary`, `manual_context`, and
+  `fork_delta_summary`, which the header shows as `merge_back / fork_delta_summary`. When the coverage list is long,
+  a compact form replaces it: `Context handoff (<strategies>). <K> handoff records; detailed coverage references
+  omitted. ...`.
+- **Inline delivery** (every provider): the whole block above is one user prompt. In Claude Code it is a `user`
+  record whose string content is the block.
+- **Native injection** (Codex, `thread/inject_items`): the context up to the notice is one user message item, then
+  each historical message is its own `user` or `assistant` message item, with no `User message:` part. The user's
+  next prompt follows as an ordinary message. That these items appear in rollouts as `response_item` messages is an
+  assumption to confirm with an opt-in synthetic round trip.
+- Historical text has a word joiner (U+2060) after a leading slash command, and a message another agent or a
+  scheduled task sent starts with a `[T3 Code: ... sent this message, not the user.]` note.
+
+**Parsing rules** (`atlaslib/sources/handoff.py`, applied before any heading, title, count, path scan or mention):
+
+| Shape | Treatment |
+|---|---|
+| Inline, every check passes, human origin (Claude) or user role (Codex) | Only the text after `User message:` is the user message: filtered, truncated to `[limits].user_text`, titled, counted and path-scanned as usual. The replayed items are dropped and counted (`t3_replayed_items`). |
+| Inline, Claude record with no `origin` and not `isMeta` | `UNVERIFIED LEAD (T3 handoff without origin)` section with the suffix: not a user message, no path hits, no mention selection; counted as an unverified lead. |
+| Inline in a subagent's first origin-less record | `TASK (from parent)` with the suffix only. |
+| Codex context item, then the declared number of historical items | All dropped and counted; the sequence ends at the declared count or at the first unrelated message, which is parsed normally. A short sequence is ambiguous. |
+| Anything that starts like an envelope but fails a check (unknown strategy, no coverage line, missing or repeated notice, item count different from the notice, two `User message:` delimiters, empty suffix), or a historical item outside a sequence | Nothing is written; an `ambiguous` diagnostic with a reason and a bounded tail excerpt goes to the session index. |
+| Other origins, meta records, tool results | Unchanged (dropped; tool results path-scanned only). |
+| Text that does not start with `Context handoff (` or a historical header | Unchanged ordinary text, even if it contains `User message:` later. |
+
+The checks never decide authority: whether text is the user's comes only from provider metadata. Diagnostics stay
+out of condensed files, path hits and titles, so `find` never returns them. `refresh` lists every session with an
+ambiguous or unverified handoff on every run. When a Claude session's first prompt was a handoff, the session title
+comes from the live text instead of Claude's `ai-title`, which may summarise the replayed history.
+
 ## Extraction and path facts
 
 ### Selection

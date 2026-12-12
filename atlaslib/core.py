@@ -273,6 +273,9 @@ def new_state(rx, rx_proj, body_path, lim):
         "title": None,
         "cli": None,
         "cwd": None,
+        # T3 context handoffs (sources/handoff.py, D35): counts and up to 3 bounded notes for the session index.
+        "t3": {"inline": 0, "replayed": 0, "ambiguous": 0, "unattributed": 0, "notes": []},
+        "replay_seq": None,  # Codex native injection: historical items still expected after a context item
     }
 
 
@@ -285,15 +288,17 @@ def note_ts(st, ts):
     st["last_ts"] = ts
 
 
-def heading(st, label, ts, text, limit, counts=True):
-    """Write one '### <ts> <label>' section with truncated text. Scans full text for paths."""
+def heading(st, label, ts, text, limit, counts=True, scan=True):
+    """Write one '### <ts> <label>' section with truncated text. Scans full text for paths unless scan=False
+    (an unverified lead must not add path hits or select the session by mention)."""
     text = (text or "").strip()
     if not text:
         return
     ts = ts or st["last_ts"]
-    scan_paths(text, st["rx"], st["hits"])
-    if st["rx_proj"].search(text):
-        st["mention"] = True
+    if scan:
+        scan_paths(text, st["rx"], st["hits"])
+        if st["rx_proj"].search(text):
+            st["mention"] = True
     if st["wrote"]:
         st["fh"].write("\n")
     stamp = ts.strftime("%Y-%m-%d %H:%M") if ts else "----"

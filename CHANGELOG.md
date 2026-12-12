@@ -26,6 +26,12 @@ All notable changes to this project are documented here. The format follows
   (`evaluation/research_probe.py`). Report: docs/memory-allocation-phase3.md. No CLI behaviour changed (D31).
 
 ### Fixed
+- T3 Code context handoffs no longer erase the user's newest message. Claude Code and Codex transcripts that carry
+  replayed history (inline `User message:` envelopes or Codex history items) now keep only the live text as the user
+  message; replayed history is not indexed, titled, counted, path-scanned or used for project selection, and
+  envelopes that do not check out become diagnostics listed on every `refresh` (D35).
+- Upgrading no longer serves stale extraction output: cached sessions and negative results carry a parser revision
+  and settings fingerprint and are re-parsed when either changes. Unchanged output keeps its review (D36).
 - `find --ranked` no longer hides that the atlas lacks what was asked for. It names query words that occur nowhere
   (`Not in the atlas: ...`), says when no single result holds every word, and labels each hit with the words it
   lacks (D32). The default mode and the ranking itself are unchanged.
