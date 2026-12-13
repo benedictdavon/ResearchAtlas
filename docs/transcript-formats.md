@@ -445,5 +445,53 @@ must agree with the source filename or the containing session for a subagent.
   filesystem scan to 60 seconds and can be killed if a mount blocks.
 
 The lookup is over the current indexed snapshot, not an inventory of newly arrived files: run `extract` first after
-new sessions arrive. It does not accept a source path or inspect Copilot data. It adds no persistent observation
-format; incremental compact observations and standing guidance remain deferred pending separate evaluation.
+new sessions arrive. It does not accept a source path or inspect Copilot data. D42 itself adds no persistent
+observation format; D43 adds a separate opt-in compact index, while standing guidance remains deferred.
+
+## Compact tool observations (D43)
+
+The opt-in `observations update`, `observations read` and `observations search` commands run the normal incremental
+`extract` first. The reusable Python API can also be called against an already current `sessions.jsonl` index. All
+three use D42's Codex/Claude Code source selection, stable JSONL parser, identity checks and 60-second worker. They
+accept no raw source path. The normal extraction step still handles every configured provider.
+Only Codex and Claude Code supply tool observations.
+
+The generated `work/tool-observations.json` uses schema `researchatlas.observations.v2`. It contains a scope digest,
+up to 256 current sessions and 48 recent complete call pairs per session. Session rows store provider/session IDs,
+the indexed source size and modification time, a SHA-256 digest over the exact JSONL bytes, and a digest of source
+index provenance (identity, cwd, kind and raw path). Each call row stores its call ID, D42 action/result line
+references, constrained tool name, UTF-8 structured-result size, value kind, error-flag state and explicit integer
+exit status when available. A canonical summary digest binds these fields to the scope, source and summary schema
+revision. It detects accidental cache edits; it is an integrity check, not a keyed signature against a malicious
+writer. The file contains no raw transcript path, prompt, command, tool input, tool result, excerpt or search query.
+Provider/session IDs and call references remain linkable metadata.
+
+Warm `update` and `read` stream-hash the selected recent files with D42's bounded line reads, no-follow open and
+stable-file checks. When source digest, index provenance and cached summary integrity match, the prior summary rows
+are reused without JSON parsing. A changed digest or provenance is fully parsed and rebuilt; a same-size rewrite
+with a restored timestamp is detected. `search` still parses current transcript records because its query match is
+transient. A successful refresh removes sessions excluded, deleted or outside the retained recent window. Stale,
+redirected, mismatched, malformed or unavailable evidence fails the operation and leaves the prior complete index
+untouched; the caller receives no results from that failed refresh. Publication writes a bounded temporary file in
+the work directory and replaces the index atomically. A recognized v1 cache is never reused and is replaced only
+after a successful v2 refresh.
+
+Search uses fielded BM25-style term frequency, length normalization and document-frequency IDF. Action evidence
+weighs twice as much as result evidence. An adjacent pair of query terms in an action adds the combined weight
+of both terms, up to two occurrences. Result-only
+matches remain eligible. Query casefolding supports Unicode. Underscores, camel case and digit boundaries split
+common identifiers while retaining the whole identifier, and single digits remain searchable. The query limit is
+128 useful terms, 512 word tokens and 8,192 UTF-8 bytes. Search emits only match counts, rank score and source
+references, never excerpts. It suppresses incomplete or globally ambiguous call IDs so each displayed candidate
+can be passed to D42 for exact retrieval. Scores indicate lexical relevance, not causation or authority. `error_flag`
+is `unknown` when no explicit cue exists; `not_flagged` means only that available metadata did not flag an error.
+A zero exit status is not a general claim of successful work. Exit status is read only from structured integer
+fields; human-readable shell output is not parsed for status.
+
+The compact index is capped at 8 MiB and CLI output at 64 KiB. D42 applies its 2,000-file, 512 MiB project and
+4 MiB-per-record limits; search additionally stops at 100,000 tool events or 10,000 matching call IDs. The latest
+256 sessions and 48 calls per session are retained. Search is lexical and limited to Codex and Claude Code. It has
+no stemming or CJK segmentation and can miss paraphrases. Search scans all eligible indexed sessions, even
+outside the retained window. Recent rows in `read` are session-local and may share a call ID across sessions.
+Only `search` checks project-wide uniqueness before suggesting a match. Use `tool-result`
+when a call ID is already known. Standing instructions and normal `extract`/`find` behavior are unchanged.

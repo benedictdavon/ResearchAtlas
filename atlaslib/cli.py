@@ -10,6 +10,7 @@ Subcommands (see docs/cli.md):
   mark-reviewed  record sessions as covered by knowledge/ in the review ledger (D25)
   instructions  show bounded historical coding guidance from indexed user messages
   tool-result retrieve one exact Codex or Claude Code tool result and earlier dependencies
+  observations incrementally update, read or search compact project-scoped tool observations (D43)
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
   state     check the working-memory pages (CURRENT_STATE.md, handovers/); read-only (D33)
 
@@ -28,6 +29,7 @@ from atlaslib.core import HOME_ENV, ConfigError, default_home, load_config
 from atlaslib.extract import cmd_extract
 from atlaslib.find import cmd_find
 from atlaslib.instructions import cmd_instructions
+from atlaslib.observations import MAX_SEARCH_LIMIT, cmd_observations
 from atlaslib.paths import cmd_paths
 from atlaslib.refresh import cmd_refresh
 from atlaslib.review import cmd_mark_reviewed
@@ -124,6 +126,17 @@ def main(argv=None):
         help=f"maximum UTF-8 JSON output bytes (default {DEFAULT_OUTPUT_BUDGET}, max {MAX_OUTPUT_BUDGET})",
     )
     p.set_defaults(func=cmd_tool_result)
+
+    p = sub.add_parser("observations", help="update, read or search compact project-scoped tool observations (D43)")
+    observation_sub = p.add_subparsers(dest="observation_mode", required=True)
+    observation_sub.add_parser("update", help="refresh the body-free observation index")
+    p = observation_sub.add_parser("read", help="show recent compact observations with D42 source references")
+    p.add_argument("--limit", type=int, default=10, help=f"observations shown (1–{MAX_SEARCH_LIMIT}, default 10)")
+    p = observation_sub.add_parser("search", help="discover actions by task words without showing transcript bodies")
+    p.add_argument("query", nargs="+", help="search words; matching transcript text is read transiently")
+    p.add_argument("--limit", type=int, default=10, help=f"matches shown (1–{MAX_SEARCH_LIMIT}, default 10)")
+    for p in observation_sub.choices.values():
+        p.set_defaults(func=cmd_observations)
 
     p = sub.add_parser("find", help="search knowledge/, paths.jsonl and condensed sessions (docs/cli.md, find)")
     p.add_argument(

@@ -31,6 +31,7 @@ coding agent following written prompts:
 | `refresh` | CLI | everything above + review ledger → report of what the knowledge base is missing |
 | Update | agent ([prompt](prompts/incremental-update.md)) | report → updated `knowledge/*.md`, then `mark-reviewed` → ledger |
 | `find` | CLI | knowledge, paths, sessions → ranked matches for agents |
+| `observations` (D43) | CLI | current Codex/Claude sessions → compact source-linked outcomes or transient query matches |
 
 Keeping the agent's job to reading and writing Markdown, and the CLI's job to everything that can be checked
 mechanically, means every fact in the knowledge base can be traced to a session or a file and re-verified (D1, D8).
@@ -52,6 +53,7 @@ mechanically, means every fact in the knowledge base can be traced to a session 
         ├── pathhits/<source>_<shortid>.json   # per-session path hits (D17)
         ├── paths.jsonl                        # aggregated paths with verification status
         ├── unselected.jsonl                   # cache of parsed but unselected sessions
+        ├── tool-observations.json             # bounded body-free Codex/Claude observations (D43)
         └── refresh_<YYYYMMDD>.txt             # saved refresh reports
 ```
 
@@ -109,6 +111,9 @@ mention counts. Written by `extract` so transcripts are parsed only once (D17).
 `session_ids` (newest first, capped), `kind`, and the verification fields `status` (`exists`, `missing` or
 `unreachable`), `is_dir`, `size`, `mtime`, `is_symlink`, `checked_at`, `error`.
 
+**`tool-observations.json` (D43)**: a project-scoped, atomically replaced index of recent Codex/Claude Code call
+references and small result cues. It stores no transcript body or raw source path; see [transcript-formats.md](transcript-formats.md#compact-tool-observations-d43) for the schema and limits.
+
 **`reviewed_sessions.jsonl`**, the review ledger, one row per reviewed session:
 `{"session": "<source>:<id>", "reviewed": "YYYY-MM-DD", "sha": "<12 hex>", "bytes": n, "note": "..."}`. `sha` is
 a hash of the condensed transcript, so a session that grows after review becomes pending again (D25).
@@ -119,6 +124,10 @@ a hash of the condensed transcript, so a session that grows after review becomes
   (parser revision and extraction settings) matches, and caches the sessions it didn't select the same way, so a
   refresh parses only new or changed transcripts, and an upgrade or config change re-parses what it affects (D36).
   Unchanged Copilot mirror files keep their mtimes for the same reason.
+- **Compact observations.** D43 rebuilds changed summary rows, reuses unchanged rows by source digest and removes
+  sessions outside the current indexed project scope. Warm update/read streams source bytes and skips JSON parsing
+  when source and provenance digests match; changed sources are parsed. Search parses bodies transiently and never
+  stores them.
 - **Safe on network mounts.** Paths are checked in a helper subprocess with a per-path timeout; after repeated
   timeouts under one mount, the rest of that mount is marked `unreachable` without waiting.
 - **Read-only outside the atlas home.** The CLI only reads transcripts and stats paths. The agent prompts forbid

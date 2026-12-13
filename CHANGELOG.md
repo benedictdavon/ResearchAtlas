@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Opt-in `researchatlas observations update/read/search` refreshes a compact body-free index and discovers unique
+  Codex/Claude Code tool pairs with fielded length-aware lexical ranking (D43). Warm reads validate source digests
+  before reusing integrity-checked summaries. Exact content remains behind D42 `tool-result`; no excerpts, prompts
+  or tool-result bodies are persisted.
 - Opt-in `researchatlas tool-result --call-id` retrieves one exact Codex or Claude Code action/result pair from the
   current indexed project sessions, with source-linked observed identifier reuse separated from inferred lexical
   candidates (D42). No tool output is persisted and normal extraction/search are unchanged.

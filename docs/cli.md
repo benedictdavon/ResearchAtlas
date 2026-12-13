@@ -270,3 +270,47 @@ No tool output is stored, and `extract` and `find` behavior is unchanged.
 The command fails when the call ID is missing, duplicated, incomplete or out of order; the index or source is
 malformed, stale, redirected or mismatched; or a bounded read limit is exceeded. Run `extract` to update a stale
 index. Use narrower `[project].roots` if the indexed source set exceeds the scan limits.
+
+## `observations` (D43)
+
+```text
+researchatlas observations update
+researchatlas observations read [--limit N]
+researchatlas observations search WORDS... [--limit N]
+```
+
+Each operation first runs the normal incremental `extract`, then refreshes the project-scoped observation snapshot
+from the current indexed Codex and Claude Code sessions. This workflow is opt-in; ordinary `extract`, `find` and
+`tool-result` behavior is unchanged. No service, model call, event-by-event curation or transcript path argument is
+used.
+
+`update` prints bounded refresh counts. `read` shows recent compact observations. `search` uses fielded BM25-style
+term frequency, length normalization and corpus IDF over action and result text in memory. Action matches weigh
+twice as much as result matches; exact adjacent query-token pairs get a phrase boost. It casefolds Unicode, splits
+common identifiers on underscores/camel case/digit boundaries, and keeps single-digit references. Results include
+the number of matched query terms and a bounded rank score, but no excerpts. It returns only the call ID,
+provider/session/line references, a safe tool label, result size and kind, explicit error cues and an explicit exit
+status when the provider stored one. A search hit is shown only when its call ID identifies one complete pair
+across the current project snapshot; ambiguous or incomplete matches are suppressed and counted. Use the returned
+call ID with `tool-result --call-id` to inspect the exact untrusted evidence and its earlier observed/inferred
+dependencies.
+
+The generated schema-v2 `work/tool-observations.json` stores only source/session identifiers, source size/modification
+time and SHA-256 source/provenance fingerprints, call IDs and D42 line references, a constrained tool label, result
+byte size/type, an error-flag state (`unknown`, `error_observed` or `not_flagged`), an explicit exit status and a
+source-bound digest of the canonical summary. It stores no prompt, command, input/result body, excerpt, search query
+or raw source path. `not_flagged` does not mean success. A successful refresh replaces excluded, removed or
+no-longer-current sessions; a failed refresh returns an error without replacing the previous complete file. Treat
+that old file as unavailable after a failed command. A prior v1 cache is ignored and rebuilt after a successful
+refresh.
+
+Warm `update` and `read` stream-hash the selected recent source files before parsing. When the source fingerprint
+and hashed index provenance match the integrity-checked cache, they reuse its compact rows without JSON parsing.
+A changed digest or source provenance triggers a full strict parse; this catches same-size rewrites with restored
+timestamps. `search` parses transcript values transiently to build its lexical ranking. This is not offset-based
+tailing. The D43 reader uses D42's one-shot 60-second worker and 512 MiB project read ceiling; the preceding normal
+`extract` keeps its existing filesystem behavior. The observation snapshot keeps at most 256 recent sessions and
+48 calls per session; the file is capped at 8 MiB and command output at 64 KiB. Search accepts at most 128 useful
+terms, 512 word tokens and 8,192 UTF-8 bytes, and scans at most 100,000 tool events or 10,000 matching call IDs.
+Narrow `[project].roots` if a bounded limit is reached. Copilot results, stemming, paraphrase matching, excerpts,
+standing guidance and automatic code changes are not part of D43.

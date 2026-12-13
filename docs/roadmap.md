@@ -22,7 +22,7 @@ trigger actually happens, and the decision is recorded in [design-decisions.md](
 | **Explicit path mapping** | Treat `C:/lab` and `/mnt/c/lab` as one file | A fixture shows the need; then an explicit, validated source-prefix → destination-root mapping that keeps the original identifier (D37) |
 | **Embeddings / semantic retrieval** | Matching beyond words | Held-out misses that remain after labels, aliases and lexical search, compared at equal evidence budget ([evaluation](project-memory-evaluation.md#what-the-evidence-says-about-optional-extensions-p7)) |
 | **Compaction history scanning** | Harvest paths from Codex `compacted.replacement_history` / `retained_context` | Path-recall audits show meaningful misses there (transcript-formats.md, "Path harvesting") |
-| **Incremental compact observations and standing guidance** | Keep selected, source-linked tool outcomes for later retrieval and make reviewed guidance available across sessions | On-demand D42 retrieval shows repeat use in development fixtures and held-out evaluation supports a compact format; keep it opt-in and source-cited |
+| **Standing project guidance** | Make reviewed guidance available across sessions | Compact D43 observations prove useful across more synthetic and held-out tasks; keep authority explicit and citations attached |
 
 Principle (D2): every component must fix a limit that was actually observed in use. What the current design has and
 hasn't been tried on is in [background.md](background.md#not-yet-tested).
@@ -38,3 +38,5 @@ hasn't been tried on is in [background.md](background.md#not-yet-tested).
   switches dropped early constraints (project-memory-findings.md §1).
 - **Current-decision lookup** (D34, experimental), **T3 handoff separation** (D35), **extraction fingerprint and
   failure recovery** (D36), **paths by flavor and native Windows** (D37). Triggers: findings §2–§4.
+- **Incremental compact tool observations** (D43): body-free source-linked outcomes, lexical cross-session discovery
+  and exact D42 lookup. Trigger: the D42 discovery gap; kept opt-in and bounded.

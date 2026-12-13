@@ -64,3 +64,68 @@ The old product had no command for this operation. No reader or judge ran.
   three skipped on a clean snapshot with only this patch. All 17 focused
   tests passed under Ubuntu WSL, including the redirect test. Formatting
   passed. Ruff still reports the baseline import order in `tests/test_cache.py`.
+
+## 2. Observation discovery, 13 December 2026
+
+The discovery control was frozen before the first implementation. Run
+`python -m evaluation.memory_experiments.audit_observations` on the same
+public exports. Each project gets a fresh temporary work directory and a
+copy of its session index. The search receives only the question. For 136
+of 200 questions, the existing question parser identifies one or more
+steps mentioned in the question and present in the trajectory. Score the
+first five returned IDs against those references. There are 564 targets,
+of which at most 324 can fit. At most 112 questions can be complete at five.
+The exported actions include their step labels, which helps literal search.
+This is a development diagnostic for explicit references, with no claim
+about implicit dependencies, general conversations or answer accuracy.
+
+| Top five candidates | Referenced steps retrieved | Questions with every step |
+| --- | ---: | ---: |
+| Most recent steps | 76 | 19 |
+| BM25 on actions | 236 | 89 |
+| BM25 on actions and first/last result fragments (512 bytes) | 230 | 83 |
+| BM25 on actions and full results | 224 | 75 |
+| First D43 implementation, distinct term count | 70 | 38 |
+| Fielded search, initial action phrase weight 0.75 | 227 | 80 |
+| Fielded search, reviewed action phrase weight 4 | 234 | 83 |
+
+The first D43 implementation rejected 61 of 136 questions for exceeding
+16 terms. They count as misses. Its full-snapshot validation reused all
+170 sessions on a second pass with identical bytes, but still parsed all
+events. Across 50 projects the median cold/warm worker times were 172/174 ms.
+Median search time for the 75 accepted questions was 188 ms, returning
+2,289 bytes. Measurements include process startup and exclude the CLI's
+separate extraction. The 3,618 rows occupied 961,756 bytes against 13,267,064
+raw bytes. This is extra storage, since originals are still required.
+The first version remains a failed development experiment.
+
+**Review decision.** Keep observation search opt-in. With 128 terms,
+512 tokens and 8,192 query bytes, no explicit-reference questions were
+rejected. A single adjacent action pair now contributes the weight of two
+individual action terms. This recovered seven explicit references. The
+choice was informed by development data. Against simple action search
+there were two complete-question gains and eight losses. In the earlier
+0.75-weight run all 11 regressions had missing targets at ranks 6–14.
+Action-only scoring of the same parsed fields recovered six of them.
+For priority 5 compare complementary retrieval and adaptive limits.
+
+The secondary diagnostic counts only steps cited by reference answers
+and absent from the question. References enter scoring after search.
+Among 247 additional references across 66 questions, the reviewed search
+found 52 in the top five, versus 43 for plain actions, 47 for clipped
+results, 48 for full results and 53 at the initial phrase weight.
+Reference answers may omit useful evidence. Neither diagnostic scores QA.
+
+The schema-v2 index consumed 990,826 bytes. All 170 warm sessions reused
+their summaries. A regression test prevents JSON reparsing on a warm read
+and a same-stat rewrite forces a rebuild. There was little measured speedup
+including process startup, with median cold/warm times of 155/153 ms. Across
+all 200 queries, median search time was 199 ms (p95 413 ms) and the median
+report occupied 2,417 UTF-8 bytes. Search still scans source text.
+
+The working and clean Windows suites ran 429 and 401 tests with two and
+three skips respectively. All 15 focused tests passed under Ubuntu WSL.
+The CLI test performs extraction, adds a session, searches and retrieves
+an exact result. A query shared by an action and a different result can
+rank either first. Test both candidates and disambiguate by action verb.
+Formatting passed. The original unrelated Ruff finding remains.

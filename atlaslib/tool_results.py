@@ -5,6 +5,7 @@ the current indexed sessions, checks that each source still matches its index en
 closed when the source or its identity is unclear. Transcript values are untrusted data.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -319,7 +320,9 @@ def _selected_sessions(cfg, rows, roots):
     return candidates
 
 
-def _event(source, sid, kind, call_id, line, block, tool, value, has_value, is_error=False, extra=None):
+def _event(
+    source, sid, kind, call_id, line, block, tool, value, has_value, is_error=False, extra=None, error_explicit=False
+):
     if not isinstance(call_id, str) or not call_id:
         return None
     ref = f"{source}:{sid} line:{line}"
@@ -335,6 +338,7 @@ def _event(source, sid, kind, call_id, line, block, tool, value, has_value, is_e
         "value": value,
         "has_value": has_value,
         "is_error": bool(is_error),
+        "error_flag": bool(is_error) if error_explicit else None,
         "ref": ref,
         "extra": extra,
     }
@@ -424,6 +428,7 @@ def _provider_events(source, sid, line, record):
                 "input" in block,
             )
         elif block.get("type") == "tool_result":
+            raw_error = block.get("is_error", False)
             event = _event(
                 source,
                 sid,
@@ -434,9 +439,12 @@ def _provider_events(source, sid, line, record):
                 "",
                 block.get("content"),
                 "content" in block,
-                block.get("is_error", False),
+                raw_error,
                 {"toolUseResult": record.get("toolUseResult")} if "toolUseResult" in record else None,
+                error_explicit=isinstance(raw_error, bool) and "is_error" in block,
             )
+            if event is not None:
+                event["error_flag_malformed"] = "is_error" in block and not isinstance(raw_error, bool)
         else:
             event = None
         if event:
@@ -455,6 +463,8 @@ def _read_transcript(
     collect_all=False,
     max_collected_bytes=None,
     later_counts=None,
+    event_callback=None,
+    return_digest=False,
 ):
     """Read one stable JSONL source, validate its session identity, and emit provider call events."""
     row = candidate["row"]
@@ -466,6 +476,8 @@ def _read_transcript(
     record_count = 0
     collected_bytes = 0
     collection_limited = False
+    tool_event_count = 0
+    source_digest = hashlib.sha256() if return_digest else None
     try:
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(candidate["resolved"], flags)
@@ -484,6 +496,8 @@ def _read_transcript(
                     raise ToolResultError("indexed source contains an oversized record")
                 if not raw.endswith(b"\n"):
                     raise ToolResultError("indexed source ends with an incomplete record; run extract and retry")
+                if source_digest is not None:
+                    source_digest.update(raw)
                 line = raw[:-1].rstrip(b"\r")
                 if not line.strip():
                     continue
@@ -521,6 +535,11 @@ def _read_transcript(
                             cid = event["call_id"]
                             later_counts[cid] = later_counts.get(cid, 0) + 1
                         continue
+                    if event_callback is not None:
+                        tool_event_count += 1
+                        if tool_event_count > MAX_TOOL_EVENTS_PER_FILE:
+                            raise ToolResultError("indexed source exceeds the bounded tool-event count")
+                        event_callback(event)
                     if collect_all or event["call_id"] == call_id:
                         if collect_all and max_collected_bytes is not None:
                             if len(events) >= MAX_CAUSAL_EVENTS:
@@ -539,7 +558,8 @@ def _read_transcript(
                                 collection_limited = True
                                 continue
                             collected_bytes += event_bytes
-                        events.append(event)
+                        if event_callback is None:
+                            events.append(event)
                     if len(events) > MAX_TOOL_EVENTS_PER_FILE:
                         raise ToolResultError("indexed source exceeds the bounded tool-event count")
             closed = os.fstat(fh.fileno())
@@ -558,7 +578,56 @@ def _read_transcript(
         raise ToolResultError("indexed Codex source is empty")
     if source == "claude" and actual_cwd is None:
         raise ToolResultError("indexed Claude source has no verifiable project directory")
-    return (events, collection_limited) if collect_all else events
+    answer = (events, collection_limited) if collect_all else events
+    return (answer, source_digest.hexdigest()) if source_digest is not None else answer
+
+
+def _digest_transcript(candidate):
+    """Stream-hash a previously validated source without decoding its JSON records.
+
+    D43 uses this only when a cached summary is a candidate for reuse. The stored digest is
+    trusted only after the source path, index identity, size and current stat are revalidated.
+    A digest mismatch always falls through to `_read_transcript` for full parsing.
+    """
+    path = candidate["path"]
+    digest = hashlib.sha256()
+    record_count = 0
+    total_bytes = 0
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(candidate["resolved"], flags)
+        with os.fdopen(fd, "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not _same_stat(candidate["stat"], opened):
+                raise ToolResultError("indexed source changed while opening")
+            while True:
+                raw = stream.readline(MAX_RECORD_BYTES + 1)
+                if not raw:
+                    break
+                record_count += 1
+                total_bytes += len(raw)
+                if record_count > MAX_RECORDS_PER_FILE:
+                    raise ToolResultError("indexed source exceeds the bounded record count")
+                if len(raw) > MAX_RECORD_BYTES:
+                    raise ToolResultError("indexed source contains an oversized record")
+                if not raw.endswith(b"\n"):
+                    raise ToolResultError("indexed source ends with an incomplete record; run extract and retry")
+                if total_bytes > MAX_TRANSCRIPT_BYTES:
+                    raise ToolResultError("indexed source exceeds the bounded transcript read limit")
+                digest.update(raw)
+            closed = os.fstat(stream.fileno())
+        if not _same_stat(opened, closed):
+            raise ToolResultError("indexed source changed while reading")
+        now = path.lstat()
+        if _is_redirect(now) or path.resolve(strict=True) != candidate["resolved"]:
+            raise ToolResultError("indexed source was redirected while reading")
+        if not _same_stat(closed, path.stat()):
+            raise ToolResultError("indexed source was replaced while reading")
+    except ToolResultError:
+        raise
+    except (OSError, ValueError):
+        raise ToolResultError("indexed source could not be read safely") from None
+    return digest.hexdigest()
 
 
 def _text(value):

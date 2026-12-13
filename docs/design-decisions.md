@@ -413,3 +413,38 @@ stale or redirected files, malformed records, mismatched session metadata and ov
 process bounds source access to 60 seconds. A durable compact observation index and standing guidance can be
 evaluated later against this source-linked lookup. No model call, raw path argument, migration or change to
 `extract` and `find` is needed.
+
+## D43. Keep compact tool observations; search transcript content only on demand
+
+- **Why:** D42 proves exact retrieval when a provider call ID is already known, but does not help find a relevant
+  action from a task description or query across sessions and providers.
+- **Decision:** add opt-in `observations update`, `observations read` and `observations search`. Each CLI operation
+  runs the existing incremental extraction first, then uses D42's project selector, strict JSONL reader, identity
+  checks and one-shot timeout. Persist only a bounded source/session/call reference, a constrained tool label,
+  result size/type, an explicit error-flag state and a structured integer exit status. Search ranks transient action
+  and result fields with length-normalized BM25-style term frequency and corpus IDF, weighs action evidence twice as
+  strongly, and boosts exact adjacent query-token pairs. Unicode casefolding, common identifier splits and numeric
+  tokens (including single digits) support long task questions and precise references. It emits matching source
+  references and scores, never excerpts, query text or transcript bodies. Search returns only a unique complete
+  provider pair from the current project snapshot, so its call ID can be passed to D42 for exact evidence.
+- **Incremental refresh:** warm `update`/`read` stream-hash recent source files before parsing. When the source
+  digest and a hash of index provenance (cwd, source identity, kind and raw path) match, reuse cached summary rows
+  without decoding JSON. A digest/provenance change triggers the strict parser. Each session's canonical summary
+  digest binds the scope, source digest, provenance digest, summary fields and schema revision; an integrity failure
+  stops the operation. Search still parses eligible transcript text transiently. Successful publication atomically
+  replaces one deterministic JSON file and drops removed/excluded/out-of-window sessions. A failed read or write
+  leaves the previous complete file in place but returns no observation result.
+- **Alternatives:** store excerpts or full results (rejected because they retain sensitive prompt/tool content);
+  use an embedding or model service (rejected because search must stay offline, bounded and source-verifiable);
+  append events incrementally (rejected because source removal, exclusions, malformed partial files and same-stat
+  rewrites require snapshot reconciliation).
+- **Limits:** `work/tool-observations.json` uses schema v2 and a digest of work/source roots and project selection;
+  no raw path is stored. Its cache rows include SHA-256 source/provenance fingerprints and a canonical, source-bound
+  summary integrity digest. Prior v1 body-free indexes are ignored and rebuilt after a successful refresh. It caps
+  at 256 recent sessions, 48 pairs per session and 8 MiB; results are capped at 64 KiB. Search accepts 128 useful
+  terms/512 tokens/8 KiB, is lexical, covers Codex and Claude Code only, and refuses more than 100,000 tool events
+  or 10,000 matching call IDs. Warm update/read read each selected recent source for hashing but skip JSON parsing
+  when the content and provenance are unchanged; same-size rewrites are still detected. Search parses the current
+  source snapshot. The one-shot reader has D42's 60-second deadline and 512 MiB project ceiling. Recency orders
+  display only; it does not establish authority. Tokenization does not stem words or segment CJK text. Standing
+  guidance remains deferred.
