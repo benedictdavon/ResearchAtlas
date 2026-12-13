@@ -398,3 +398,18 @@ development run improved applicable-rule compliance, especially on long historie
 not improve the number of perfect tasks. Production uses longer source labels and stricter
 filters. Keep the feature opt-in. Do not infer authority from recency, persist tool outputs,
 rewrite code automatically or change ordinary search. No migration or rollback of data is needed.
+
+## D42. Retrieve exact tool results only when requested
+
+Use provider call IDs to pair one Codex or Claude Code action with its result from the current project-indexed
+source. Require a unique, ordered pair in a fresh, identity-matched transcript under the configured source root.
+Require the session cwd to be under `project.roots`; mention-only sessions and extra working directories are not
+eligible. Cite provider session and source line for the pair and every earlier candidate. Label literal identifier
+reuse as observed evidence, and label lexical overlap separately as an inferred candidate.
+
+Keep retrieval opt-in and transient. Do not add tool output to the normal condensed index or retain it in a new
+store. JSON-encode bounded UTF-8 output, mark transcript text as untrusted, and fail closed for ambiguous IDs,
+stale or redirected files, malformed records, mismatched session metadata and oversized output. A one-shot reader
+process bounds source access to 60 seconds. A durable compact observation index and standing guidance can be
+evaluated later against this source-linked lookup. No model call, raw path argument, migration or change to
+`extract` and `find` is needed.

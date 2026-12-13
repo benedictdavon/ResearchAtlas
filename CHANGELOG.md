@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Opt-in `researchatlas tool-result --call-id` retrieves one exact Codex or Claude Code action/result pair from the
+  current indexed project sessions, with source-linked observed identifier reuse separated from inferred lexical
+  candidates (D42). No tool output is persisted and normal extraction/search are unchanged.
 - Add opt-in `researchatlas instructions` to review chronological, source-linked coding guidance
   within a UTF-8 byte limit. No model call, transcript rescan or new memory store.
 - Working memory for multi-agent and cross-provider continuation: a `CURRENT_STATE.md` page and one

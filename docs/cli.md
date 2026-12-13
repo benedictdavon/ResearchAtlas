@@ -246,3 +246,27 @@ are excluded. The selector uses English coding terms and prefers specific direct
 turns while packing whole sentences. It may miss paraphrases or separate related sentences.
 An incompatible or stale eligible index requires a new successful extract. An empty result
 does not establish that the project has no conventions.
+
+## `tool-result` (D42)
+
+```text
+researchatlas tool-result --call-id CALL_ID [--budget BYTES]
+```
+
+Retrieves one exact action/result pair by provider call ID from current indexed Codex or Claude Code sessions.
+Run `extract` after new sessions arrive. The lookup accepts no transcript path and reads only indexed sessions whose
+`cwd` is under `[project].roots`; mention-only sessions and sessions under other working directories are excluded.
+The default JSON output budget is 16,000 UTF-8 bytes, with a hard maximum of 262,144. An oversized pair fails
+without being silently truncated. A one-shot reader process enforces a 60-second total scan deadline and is killed
+if a source mount blocks.
+
+Output includes provider and session identity plus line references for the action, result and earlier evidence.
+Earlier tool outputs that contain an identifier also used by the retrieved action are listed under
+`observed_links`. Lexical overlap without identifier reuse is listed separately under `inferred_candidates` and
+does not establish causation. `causal_dependencies.coverage` is `complete` or `bounded-prefix`; the latter means
+the earlier-event scan reached its fixed safety limit and may omit candidates. Transcript content is untrusted data.
+No tool output is stored, and `extract` and `find` behavior is unchanged.
+
+The command fails when the call ID is missing, duplicated, incomplete or out of order; the index or source is
+malformed, stale, redirected or mismatched; or a bounded read limit is exceeded. Run `extract` to update a stale
+index. Use narrower `[project].roots` if the indexed source set exceeds the scan limits.

@@ -419,3 +419,31 @@ timestamped `USER` sections from Codex and Claude root sessions qualify. The exi
 parser remains responsible for separating T3 replays from live prompts. Truncated turns,
 Markdown quote blocks and fenced examples are skipped. Assistant, tool, task, summary and
 unverified lead sections never supply guidance. No new raw transcript fields are read.
+
+## On-demand tool results (D42)
+
+The opt-in `tool-result --call-id` lookup reads the current `sessions.jsonl` index and then opens only indexed Codex
+or Claude Code transcripts whose cwd is under configured `project.roots`. The session identity and cwd are checked
+against source metadata; the source path must remain under the configured provider root and match indexed size and
+modification time. It refuses malformed or partial records instead of skipping them, because doing so could hide a
+duplicate call ID or its result. It also refuses duplicate actions/results, a result before its action, stale index
+entries and redirected or mismatched sources. Each JSONL record may occupy up to 4 MiB, including the newline.
+Explicit working directory changes within the file invalidate the lookup. Claude session IDs, when present,
+must agree with the source filename or the containing session for a subagent.
+
+- Codex `response_item.payload` records pair `function_call` with `function_call_output`, or `custom_tool_call`
+  with `custom_tool_call_output`, by exact `call_id`.
+- Claude Code pairs assistant `tool_use.id` with user `tool_result.tool_use_id`. The result includes the original
+  block content and `toolUseResult` when that field is present.
+- Earlier tool results are considered only when their own action/result call IDs form one ordered pair in the same
+  transcript. An identifier found in that result and reused in the retrieved action is an **observed link**. Two or
+  more shared content words without that identifier reuse are only an **inferred candidate**. Neither is stored.
+- Output uses JSON with provider/session/line references. Transcript content is untrusted; terminal controls and
+  bidirectional formatting marks are escaped. The byte budget fails rather than silently truncating the exact pair.
+  `causal_dependencies.coverage` reports `bounded-prefix` if its fixed history limit was reached, so missing links
+  in that case are not evidence that no earlier prerequisite exists. A one-shot reader process bounds the complete
+  filesystem scan to 60 seconds and can be killed if a mount blocks.
+
+The lookup is over the current indexed snapshot, not an inventory of newly arrived files: run `extract` first after
+new sessions arrive. It does not accept a source path or inspect Copilot data. It adds no persistent observation
+format; incremental compact observations and standing guidance remain deferred pending separate evaluation.
