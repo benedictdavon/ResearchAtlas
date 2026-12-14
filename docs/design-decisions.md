@@ -503,3 +503,34 @@ evaluated later against this source-linked lookup. No model call, raw path argum
 - **Limits:** matching is deterministic, lexical and conservative, not semantic. Unrecognized or ambiguous changes
   remain visible as unresolved or conflict material. The view remains read-only and changes neither D35 extraction
   nor D41's default chronological excerpts.
+
+## D46. Record reviewed facts with explicit effective and knowledge time
+
+- **Why:** chronological excerpts and standing labels cannot answer what a cited decision said at a past effective
+  time, what was known by a separate cutoff, or whether two project claims conflict. Selecting the newest statement
+  would erase history and can leak later knowledge into an earlier answer.
+- **Decision:** add an opt-in `facts` CLI and reusable temporal API backed by one JSONL ledger in the configured
+  project's knowledge directory. Claims carry a stable event ID, subject/predicate/value, exact task/branch scope,
+  recorded time, inclusive start, exclusive end, evidence ID and citation. Corrections explicitly supersede prior
+  claim IDs; retractions are separate cited events. Timestamps require seconds and timezone and normalize to UTC.
+  Queries filter by `known_at` before validating visible event links, then resolve effective intervals. Unlinked
+  overlapping values remain conflicts regardless of recorded time. Project, task and branch scope pairs are exact;
+  nothing is inherited implicitly.
+- **Evidence and authority:** recording is manual and opt-in. The CLI stores the supplied citation verbatim but does
+  not open, verify or rank its target. A citation identifies a source for human review; it does not make the claim a
+  live directive. No transcript, tool result or handoff text is automatically promoted to a fact.
+- **Concurrency and output:** API and CLI writes use the same exclusive-create lock file across read, validation and
+  atomic replacement. Busy writers fail visibly and can retry; query readers see a complete prior or new ledger.
+  Output is bounded in UTF-8 bytes. Non-conflict groups may be counted as omitted, but conflict alternatives and
+  citations are required in full or the query fails.
+- **Alternatives:** choose a latest claim by timestamp (rejected because recording time is not authority); merge
+  project and branch scopes (rejected because parallel work must remain independent); extract facts from prose
+  automatically (rejected because meaning and evidence attribution require review); rely on last-writer replacement
+  (rejected because concurrent accepted claims could be lost).
+- **Limits:** the lock coordinates cooperating API/CLI writers on a shared local filesystem with atomic exclusive
+  file creation, including Windows and WSL processes using the same path. Network or redirected filesystems,
+  direct edits and non-cooperating writers are outside the guarantee. A hard process termination can leave a lock
+  file; after verifying no writer remains, an operator removes it manually. Atomic replacement does not guarantee
+  survival across power loss. Citations are not verified, and temporal intervals express the curator's asserted
+  dates rather than independently establishing them. Invalid UTF-8, malformed JSON, or a missing/ambiguous
+  `recorded_at` cannot be classified by a cutoff and makes the query fail closed.

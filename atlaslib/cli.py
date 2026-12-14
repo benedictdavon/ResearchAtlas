@@ -11,6 +11,7 @@ Subcommands (see docs/cli.md):
   instructions  review historical excerpts or opt-in current standing guidance from indexed user messages
   tool-result retrieve one exact Codex or Claude Code tool result and earlier dependencies
   observations incrementally update, read or search compact project-scoped tool observations (D43)
+  facts     record and query cited project facts by effective time and knowledge time (D46)
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
   state     check the working-memory pages (CURRENT_STATE.md, handovers/); read-only (D33)
 
@@ -23,7 +24,7 @@ import sys
 from importlib import resources
 from pathlib import Path
 
-from atlaslib import __version__
+from atlaslib import __version__, temporal
 from atlaslib.copilot_import import cmd_import_copilot
 from atlaslib.core import HOME_ENV, ConfigError, default_home, load_config
 from atlaslib.extract import cmd_extract
@@ -142,6 +143,60 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=10, help=f"matches shown (1–{MAX_SEARCH_LIMIT}, default 10)")
     for p in observation_sub.choices.values():
         p.set_defaults(func=cmd_observations)
+
+    p = sub.add_parser("facts", help="record and query source-linked temporal facts (D46)")
+    facts_sub = p.add_subparsers(dest="facts_action", required=True)
+
+    p = facts_sub.add_parser("query", help="ask what held at an instant and what was known then")
+    p.add_argument("--as-of", required=True, help="effective-time instant, with seconds and timezone")
+    p.add_argument(
+        "--known-at",
+        help="knowledge-time cutoff; defaults to --as-of to show what was known then",
+    )
+    p.add_argument("--subject", help="exact fact subject")
+    p.add_argument("--predicate", help="exact fact predicate")
+    p.add_argument("--task", help="exact task scope (omitted means project scope)")
+    p.add_argument("--branch", help="exact branch scope (omitted means project scope)")
+    p.add_argument(
+        "--budget",
+        type=int,
+        default=16_000,
+        help=f"maximum UTF-8 JSON output bytes including citations ({temporal.MIN_OUTPUT_BUDGET}-"
+        f"{temporal.MAX_OUTPUT_BUDGET}, default 16000)",
+    )
+
+    p = facts_sub.add_parser("record", help="record one manually reviewed, cited assertion")
+    p.add_argument("--id", required=True, help="stable event id")
+    p.add_argument("--subject", required=True)
+    p.add_argument("--predicate", required=True)
+    p.add_argument("--value", required=True)
+    p.add_argument("--recorded-at", required=True, help="when this assertion was recorded")
+    p.add_argument("--valid-from", required=True, help="inclusive effective start")
+    p.add_argument("--valid-until", help="exclusive effective end; omitted means open-ended")
+    p.add_argument("--evidence-id", required=True, help="stable identity for the source evidence")
+    p.add_argument("--citation", required=True, help="bracketed file or indexed user-section citation")
+    p.add_argument("--task", help="task scope; omitted means project scope")
+    p.add_argument("--branch", help="branch scope; omitted means project scope")
+    p.add_argument(
+        "--supersedes",
+        action="append",
+        default=[],
+        metavar="FACT_ID",
+        help="explicitly correct a prior fact; repeat to supersede multiple facts",
+    )
+
+    p = facts_sub.add_parser("retract", help="record a cited withdrawal without deleting history")
+    p.add_argument("--id", required=True, help="stable event id")
+    p.add_argument("--target", required=True, help="fact id to withdraw")
+    p.add_argument("--recorded-at", required=True, help="when the withdrawal was recorded")
+    p.add_argument("--effective-at", required=True, help="inclusive effective withdrawal time")
+    p.add_argument("--evidence-id", required=True, help="stable identity for the source evidence")
+    p.add_argument("--citation", required=True, help="bracketed file or indexed user-section citation")
+    p.add_argument("--task", help="task scope; must match the target")
+    p.add_argument("--branch", help="branch scope; must match the target")
+
+    for p in facts_sub.choices.values():
+        p.set_defaults(func=temporal.cmd_facts)
 
     p = sub.add_parser("find", help="search knowledge/, paths.jsonl and condensed sessions (docs/cli.md, find)")
     p.add_argument(

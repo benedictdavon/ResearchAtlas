@@ -17,7 +17,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 |------|----------|
 | [cli.md](cli.md) | Every command, its options, output and exit codes |
 | [configuration.md](configuration.md) | The atlas home and every `config.toml` key |
-| [knowledge-format.md](knowledge-format.md) | The knowledge files, entry rules, citations and path marks |
+| [knowledge-format.md](knowledge-format.md) | The knowledge files, entry rules, citations, temporal facts and path marks |
 | [transcript-formats.md](transcript-formats.md) | Where each agent stores transcripts, their record formats, and the parsing rules `extract` implements |
 
 ### Design
@@ -26,7 +26,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 |------|----------|
 | [background.md](background.md) | Why ResearchAtlas exists, the kind of project it was built for, and what hasn't been tested |
 | [architecture.md](architecture.md) | Goal, non-goals, layout, the transcript-source interface and the generated data files |
-| [design-decisions.md](design-decisions.md) | Decision log (D1–D45): what was decided, alternatives, and why. Code comments cite these numbers |
+| [design-decisions.md](design-decisions.md) | Decision log (D1–D46): what was decided, alternatives, and why. Code comments cite these numbers |
 | [roadmap.md](roadmap.md) | Deferred components and the trigger that would justify building each |
 
 ### Evaluation

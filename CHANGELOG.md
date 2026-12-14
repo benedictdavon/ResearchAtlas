@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Opt-in `researchatlas facts record/query/retract` and a reusable bitemporal API for manually reviewed, cited facts,
+  exact task/branch scope, explicit corrections and retractions, conflicts and bounded historical queries (D46).
+  Concurrent writers share a lock. Citations remain curator-supplied references.
 - Opt-in `researchatlas instructions --standing` and a deterministic API for established project guidance, tentative
   natural-language candidates, task-local scope, explicit replacement/retraction/exception history and conflicts
   across selected Codex, Claude and Copilot user sections (D44). Existing chronological excerpts are unchanged;

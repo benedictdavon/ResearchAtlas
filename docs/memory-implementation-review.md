@@ -220,3 +220,77 @@ three skips. All 28 focused tests passed on Ubuntu WSL. Formatting and
 changed-file lint passed. The pre-existing import-order warning in
 `tests/test_cache.py` remains. Prioritize task-specific selection and
 source verification in priority 5 before changing defaults.
+
+## 4. Temporal review protocol, 14 December 2026
+
+Freeze the following synthetic expectations before inspecting the new
+implementation. D34 `find --current` reports Markdown status labels and
+does not accept either time coordinate. Do not score that absence as a
+wrong answer. Use the same observations for a simple latest-record control.
+
+The project release channel starts as **blue**, recorded and effective
+January 1. On January 4 a change to **green** is recorded for January 10.
+On January 12 a correction to **amber** explicitly replaces green starting
+January 10. A withdrawal recorded January 16 is effective January 15.
+Treat all dates as midnight UTC in 2026. The first coordinate is effective
+day, the second is knowledge cutoff. Values in each row are fixed in order.
+
+| Effective days | Known by | Expected project channel |
+| --- | --- | --- |
+| 1, 9, 10 | 3 | blue, blue, blue |
+| 9, 10, 11 | 11 | blue, green, green |
+| 9, 10, 11, 15 | 12 | blue, amber, amber, amber |
+| 14, 15, 16 | 16 | amber, unknown, unknown |
+
+Independently test equal-time contradictory values, an identical duplicate,
+a separate branch, an offset crossing midnight and a narrow byte limit.
+Reversing input order must preserve the answer. A later correction outside
+the knowledge cutoff must not appear in the answer, citations or fields.
+The channel is a synthetic illustration, separate from downstream QA.
+
+### Initial D46 review, 14 December 2026
+
+Run `python -m evaluation.memory_experiments.audit_temporal` with no
+project configuration. The first implementation saved four events to a
+temporary ledger and recovered all 13 expected values, versus 10 for the
+latest visible recording. For the two post-withdrawal queries the answer
+contained no active value and reported the cited withdrawal. All reports
+were byte-identical when input order was reversed, when future records
+were physically removed, and when adding a duplicate and a separate branch.
+The 13 reports totaled 6,813 bytes and the four-event file used 1,322 bytes.
+This tests manually supplied facts and dates. It establishes neither
+source authenticity nor automatic extraction accuracy.
+
+Hold the initial version for correction. Synchronizing two writers just
+before publication yielded two successful responses but only one new event
+on disk. Equal values with a shared start and mixed open/closed intervals
+raised a sorting error. A Unicode line separator in a saved value made the
+ledger unreadable. Invalid offset minutes were normalized and conversion
+outside the UTC date range raised an uncaught exception. Recheck each
+against the revised writer. The local snapshot is in
+`work/memory_experiments/six-priorities/p4-initial`.
+
+### D46 acceptance, 14 December 2026
+
+The revised ledger retained 13/13 versus 10/13 on the frozen synthetic
+queries, with unchanged file and report sizes. On the isolated Windows
+snapshot the median read, query and render took 2.94 ms over 13 calls.
+Four separate appends took 83 ms in total. These small-sample timings
+include filesystem access but exclude CLI startup and human curation.
+Each append rewrites the ledger, so this test says little about large files.
+
+In a separate simultaneous start with ten Windows processes, one append
+succeeded and nine reported busy. The acknowledged ID was present. Retrying
+each busy request serially left all ten unique IDs. The automated two-process
+test forces contention during publication. The previous interval, offset,
+UTC overflow and Unicode failures now pass. Review also caught nonstandard
+JSON constants and uncaught parser recursion errors. The regression uses
+an unclosed nested array because deeply nested valid JSON can parse on some
+Python builds and a well-formed future record must stay outside the cutoff.
+
+Windows ran 479 tests with three skipped in the checkout and 451 with four
+skipped in the isolated snapshot. Ubuntu WSL passed all 22 focused tests.
+Formatting and change-specific lint pass. The existing import ordering in
+`tests/test_cache.py` still fails full lint. Keep this manual ledger opt-in.
+A killed writer can leave a lock, and a citation alone cannot verify a claim.
+These results measure temporal resolution, with no model calls or QA scores.

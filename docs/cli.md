@@ -25,6 +25,7 @@ Windows, so a saved report can always be read back by `mark-reviewed`.
 | [`mark-reviewed`](#mark-reviewed) | Record sessions as covered by the knowledge base |
 | [`find`](#find) | Search knowledge, verified paths and condensed sessions |
 | [`state`](#state) | Check the working-memory pages (`CURRENT_STATE.md`, `handovers/`) |
+| [`facts`](#facts-d46) | Query or append manually reviewed, cited temporal facts |
 | [`import-copilot`](#import-copilot) | Install VS Code Chat logs uploaded from a client PC |
 
 ## `init`
@@ -219,6 +220,39 @@ Usually the uploader runs it over SSH; see [refresh-guide.md](refresh-guide.md),
 - Stages everything, then replaces changed files atomically. Unchanged files keep their mtimes, so extraction
   caching stays effective, and older logs not in the archive are retained.
 - `--extract` then runs `extract`. It doesn't verify paths or touch the knowledge base or the ledger.
+
+## `facts` (D46)
+
+```text
+researchatlas facts query --as-of INSTANT [--known-at INSTANT] [--subject TEXT] [--predicate TEXT]
+                          [--task ID] [--branch NAME] [--budget BYTES]
+researchatlas facts record --id ID --subject TEXT --predicate TEXT --value TEXT
+                            --recorded-at INSTANT --valid-from INSTANT [--valid-until INSTANT]
+                            --evidence-id ID --citation '[source reference]' [--task ID] [--branch NAME]
+                            [--supersedes FACT_ID ...]
+researchatlas facts retract --id ID --target FACT_ID --recorded-at INSTANT --effective-at INSTANT
+                             --evidence-id ID --citation '[source reference]' [--task ID] [--branch NAME]
+```
+
+All times require seconds and an explicit timezone. `--as-of` is the inclusive effective-time query point;
+`--known-at` defaults to that same instant and limits events by their recorded time. Validity ends are exclusive.
+The ledger is `temporal-facts.jsonl` in the configured project's knowledge directory. Facts are recorded only from
+manual curation: the CLI does not scan Markdown, transcripts, user messages, tool results or handoffs to extract
+claims. It stores a citation verbatim and does not open or verify its target, so citation correctness and the fact's
+meaning remain the curator's responsibility.
+
+Scope is an exact `(task, branch)` pair. Omitting both means project scope; task-only and branch-only scopes are
+distinct, and project facts are not inherited into narrower queries. Corrections require `--supersedes`; a later
+recording by itself never wins. Differing overlapping claims stay in conflict.
+
+The query budget is 256–65,536 UTF-8 bytes and includes citations. Whole non-conflict groups may be counted in
+`omitted_groups`; conflicts and their citations are never omitted. If all conflict material cannot fit, the query
+fails rather than hiding an alternative. Writers use one exclusive-create lock file around read, validation and
+atomic replacement, shared by API and CLI calls to the same ledger. A busy writer returns exit 1 immediately; retry
+after it exits. On Windows and WSL this coordinates cooperating processes on a shared local filesystem that
+supports atomic exclusive file creation. A process terminated abruptly can leave the lock file behind. After
+confirming no writer is active, remove `.temporal-facts.jsonl.lock` from the knowledge directory to recover. Direct
+ledger edits, non-cooperating writers, redirected/network filesystems and power-loss durability are not covered.
 
 ## instructions
 
