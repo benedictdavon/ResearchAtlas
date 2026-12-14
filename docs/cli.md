@@ -247,6 +247,44 @@ turns while packing whole sentences. It may miss paraphrases or separate related
 An incompatible or stale eligible index requires a new successful extract. An empty result
 does not establish that the project has no conventions.
 
+### Current standing view (opt-in, D44–D45)
+
+```text
+researchatlas instructions --standing [--budget BYTES]
+```
+
+Run `extract` first. This view reads selected Codex, Claude and Copilot user sections and reports project rules,
+tentative candidates, local instructions, conflicts, unresolved changes and supersession history.
+Only sessions selected by working directory under `project.roots` qualify. Configured exclusions apply.
+Extra `cwd_also` directories and mention-only matches cannot introduce project rules. An asterisk on a
+citation marks a session with T3 handoff diagnostics. The extractor separates live messages from replayed
+history. This view checks the index fingerprint and condensed headers without opening raw transcripts.
+It cannot detect unindexed changes.
+
+Use `Standing: <rule>` or `Project-wide: <rule>` when the wording should be treated as an established project rule.
+Clear phrases such as “For this project” and “Going forward” are also recognized. A bare imperative such as
+“Always use JSON” is only a tentative candidate; `Tentative standing instruction: <rule>` labels it explicitly.
+`Task-local: <instruction>` and “For this task” statements remain task-scoped. The natural-language detector is
+English and lexical, so inspect each cited user section before relying on a candidate.
+
+The output gives each rule a stable `g-<16 hex digits>` ID. Copy the displayed ID for explicit changes:
+
+```text
+Replace g-0123456789abcdef: Run unittest for the complete suite.
+Retract g-0123456789abcdef: The policy no longer applies.
+Exception to g-0123456789abcdef for docs-only changes: Skip the test run.
+```
+
+Each change keeps its wording, condition and citation. Unknown targets and conflicts need review.
+The view keeps connected alternatives, changes and exceptions together. If the group exceeds the budget,
+the header counts the omissions. The minimum budget is 128 UTF-8 bytes. No rule is executed or automatically applied.
+
+A conditional directive without a target ID can remain unresolved. An adjacent `Unless` or `Except` clause
+can attach to a single preceding rule in the same paragraph, even without a shared topic word. Use the
+ID-based exception form when the relationship is unclear. Replacement cycles and competing changes have
+no current choice. Use the chronological view to check omitted evidence and directives whose wording
+the English parser missed.
+
 ## `tool-result` (D42)
 
 ```text

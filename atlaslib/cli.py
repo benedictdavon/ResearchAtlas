@@ -8,7 +8,7 @@ Subcommands (see docs/cli.md):
   refresh   run extract + paths, then report sessions to review (new or changed since review), atlas
             feedback in them, broken cited paths and new uncited paths. Writes no review state
   mark-reviewed  record sessions as covered by knowledge/ in the review ledger (D25)
-  instructions  show bounded historical coding guidance from indexed user messages
+  instructions  review historical excerpts or opt-in current standing guidance from indexed user messages
   tool-result retrieve one exact Codex or Claude Code tool result and earlier dependencies
   observations incrementally update, read or search compact project-scoped tool observations (D43)
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
@@ -110,8 +110,13 @@ def main(argv=None):
     p.add_argument("--note", default="", help="short note stored with each row (e.g. the update it went into)")
     p.set_defaults(func=cmd_mark_reviewed)
 
-    p = sub.add_parser("instructions", help="show historical project coding guidance for review (D41)")
+    p = sub.add_parser("instructions", help="review historical excerpts or standing guidance (D41, D44)")
     p.add_argument("--budget", type=int, default=10000, help="UTF-8 output bytes including citations (default 10000)")
+    p.add_argument(
+        "--standing",
+        action="store_true",
+        help="show declared current project guidance, tentative candidates, conflicts and change history (D44)",
+    )
     p.set_defaults(func=cmd_instructions)
 
     p = sub.add_parser(

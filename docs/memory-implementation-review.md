@@ -129,3 +129,94 @@ The CLI test performs extraction, adds a session, searches and retrieves
 an exact result. A query shared by an action and a different result can
 rank either first. Test both candidates and disambiguate by action verb.
 Formatting passed. The original unrelated Ruff finding remains.
+
+## 3. Standing instructions, baseline
+
+Before D44, `python -m evaluation.memory_experiments.integration b3 s7`
+reproduced 105 frozen selectors and 191/193 literal names on the 35 public
+MemoryCode development histories, with 33 histories complete and 259,018
+output bytes. Cases 027 and 030 each missed one name. Literal coverage
+cannot tell whether an instruction is still applicable.
+
+The independent synthetic cross-provider fixture at
+`work/memory_experiments/six-priorities/p3probe.py --baseline` used the
+isolated priority 2 snapshot. At 10,000, 512 and 256 bytes, historical
+selection included “Never import DEPRECATED_MODULE.” and omitted “Unless
+maintaining the compatibility package.” At 10,000 bytes it included a
+quotation, an example, a one-task import, the previous naming convention
+and its replacement. It omitted the project-wide UTF-8 policy. None of the
+assistant, tool, replayed or outside-project markers leaked. D41 labels its
+output as history. Test D44 separately for authority, preservation of
+exceptions, ambiguity and explicit omissions before considering active use.
+
+### First D44 development screen
+
+The frozen initial implementation excluded the entire Claude session for
+one trusted inline T3 handoff. This suppressed the live correction, a later
+UTF-8 policy and the compatibility exception. The obsolete Codex prefix
+remained current. D35 had already separated historical content from the
+live user message. Removing just the envelope exposed a second issue. The
+compatibility exception became an orphan because it shared no noun with
+its rule. A project-scoped question and a second sentence inside a quotation
+could also be promoted to current. Hold D44 for another implementation pass.
+
+Run `python -m evaluation.memory_experiments.audit_standing` against the b3
+public development histories. The initial snapshot is saved locally under
+`work/memory_experiments/six-priorities/p3-initial`. Score whole rule text
+without metadata. Of 193 checked parameters, the eligible D41 text contained
+191, D44 rule versions contained 162 before rendering and 22 appeared in
+rules classified as current. At 5/10/20 KB the initial D44 view exposed
+24/47/67, versus 158/191/191 for D41. At 10 KB it used 341,488 bytes across
+35 histories, with complete coverage on five. Its 4,601 tentative groups
+competed for output space. In one history four different naming prefixes
+were all classified as current. These counts are diagnostic. A historical
+literal can be obsolete, so maximizing the current count is inappropriate.
+
+### Interrupted D44 revision, 14 December 2026
+
+I tested a frozen copy of the partially implemented revision in
+`work/memory_experiments/six-priorities/p3-resume`. The T3 live correction
+and the compatibility exception now survived. Both naming conventions
+were incorrectly current. A temporary migration instruction also blocked
+an independent project rule.
+
+On the same 35 development histories, rule detection retained 160/193
+parameters. Rendering at 5/10/20 KB showed 32/42/56. Of 1,430 groups marked
+in conflict, 1,159 were marked solely because of a possible scoped change.
+The broad comparison accepted any shared topic word. One scoped change
+linked to 101 candidate rules, which then competed for space as a single
+unit. This measures why the code blocked those groups, without establishing
+the true number of conflicts. Test subject and action agreement before
+linking a change. Keep this intermediate snapshot out of production.
+
+### D44–45 integration decision, 14 December 2026
+
+Ship `instructions --standing` as an opt-in review aid. Keep the default
+chronological view for broad recall. The independent T3 fixture now shows
+the two incompatible prefixes as contested, keeps the project UTF-8 rule,
+separates both task-only directives and retains both adjacent exceptions.
+At 512 and 256 bytes, omitted groups are counted and exceptions never
+appear on their own. The current view relies on the last extraction.
+
+The narrower scoped comparison reduced groups blocked solely by an
+unresolved scoped directive from 1,159 to 10 in the first corrected build.
+That build still described five incompatible prefixes in one history as
+current. Review added active and passive wording for quoted prefixes and
+suffixes. All five now conflict. This is a development regression check.
+The lexical parser can still miss changes, especially indirect references.
+
+Across the same 35 histories the final view retained 159/193 names before
+packing and 37/62/92 at 5/10/20 KB. Printing conflict reasons once per
+connected group improved those counts from 35/60/81. At 10 KB it covered
+eight histories completely, exposed 19 names in current rules, and used
+329,774 bytes under conservative CRLF accounting. Median collection took
+81 ms and the slowest history took 305 ms, excluding extraction, rendering
+and process launch. The default CLI still matched all 105 selectors and
+kept 191/193 names in 259,018 bytes. Standing guidance therefore offers
+no demonstrated token or compliance gain over the default. No reader ran.
+
+Windows ran 457 tests with two skips and a clean candidate ran 429 with
+three skips. All 28 focused tests passed on Ubuntu WSL. Formatting and
+changed-file lint passed. The pre-existing import-order warning in
+`tests/test_cache.py` remains. Prioritize task-specific selection and
+source verification in priority 5 before changing defaults.

@@ -448,3 +448,58 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   source snapshot. The one-shot reader has D42's 60-second deadline and 512 MiB project ceiling. Recency orders
   display only; it does not establish authority. Tokenization does not stem words or segment CJK text. Standing
   guidance remains deferred.
+
+## D44. Offer opt-in standing guidance without resolving rules by recency
+
+- **Why:** D41 makes historical user excerpts easy to review, but it cannot say which statements are project-wide,
+  tentative, task-local, superseded or in conflict. Picking the latest matching sentence would silently cancel
+  unrelated guidance and confuse parallel tasks.
+- **Decision:** add `instructions --standing` and a deterministic `analyze_standing(turns)` API. Reuse the current
+  index and condensed `USER` sections for Codex roots, Claude roots and selected Copilot chat/agent/transcript
+  sessions. Require the current extraction fingerprint, provider/session/header identity and `selected_by=cwd`;
+  honor configured project roots and exclusions. Do not read raw transcripts, create another store, call a model,
+  execute guidance or alter the existing chronological `instructions` default.
+- **Authority and scope:** `Standing:`, `Standing instruction:`, `Project-wide:` and clear natural project scopes
+  such as `For this project` or `Going forward` establish project-wide rules. A plain directive is tentative;
+  `Tentative standing instruction:` marks it explicitly. `Task-local:` and clear current-task wording stay local.
+  D35 attribution decides which USER sections are eligible; tool and assistant sections never supply rules.
+- **Changes:** each displayed rule gets a stable content-and-scope ID. `Replace <id>: <wording>`, `Retract <id>:`
+  and `Exception to <id> for <condition>: <wording>` preserve the full change text, condition and provider citation.
+  Exceptions remain grouped with their target through byte-budget packing. An unknown target stays unresolved.
+  Multiple replacements from one version, replacement cycles, opposite directives and overlapping alternatives are
+  shown as conflicts with no current choice. A later timestamp alone never replaces a rule.
+- **Alternatives:** promote every imperative automatically (rejected because prompts often contain one-off work);
+  require a separate handwritten project file for every rule (rejected because the existing index carries source
+  evidence); infer changes with a model or semantic database (rejected because the view must be offline, bounded
+  and reproducible).
+- **Limits:** candidate and scope cues are English text patterns, and conflict checks are lexical/conservative.
+  Ambiguous or unrecognized wording can remain tentative or unresolved; readers must inspect the cited user turn.
+  Output is opt-in, review-only and bounded in UTF-8 bytes. This supersedes D43's deferral of standing guidance;
+  it does not change normal extraction or search.
+
+## D45. Attribute standing statements conservatively and keep conflict groups compact
+
+- **Why:** synthetic D44 regressions showed that an inline T3 diagnostic could hide a live correction, a project
+  prefix change could leave two exclusive values marked current, reported examples could be mistaken for rules, and
+  loose topic-word links could pull unrelated instructions into one conflict component. Large outputs also spent
+  too much of their byte budget on repeated labels and unspecified requests.
+- **Decision:** read only the D35-produced attributed USER sections under `project.roots`; do not drop unrelated live
+  USER turns just because a session has handoff diagnostics, and do not extend standing selection to `cwd_also`.
+  Preserve diagnostics as evidence metadata. Attribute by paragraph before sentence splitting. Advice questions,
+  reported or quoted examples, pasted material and examples from elsewhere do not create rules. Named task-only
+  directions remain task-local. Adjacent `Unless`/`Except` continuations attach to their one preceding rule even
+  without shared topic words; unclear multi-rule attribution stays unresolved. An unresolved narrow directive only
+  blocks a rule when its action and specific subject match.
+- **Conflict and output:** precompute directive action, subject and literal-value features, then compare candidates
+  through bounded token buckets. Alternatives that differ in selected literal values on the same subject and
+  operation become conflicts; timestamps never choose a winner. Generic adjectives do not create links. Render
+  project rules and coherent conflict components before unspecified requests, keep full histories and exceptions
+  atomic at the UTF-8 budget, deduplicate evidence references, avoid duplicate labels and write CLI pipe output as
+  UTF-8 on Windows.
+- **Alternatives:** keep excluding the whole session on a handoff diagnostic (rejected because D35 already separates
+  live text from replayed history); let any shared topic word connect groups (rejected because generic words create
+  large false conflicts); rank different values by time (rejected because parallel sessions are not votes); retain
+  one-off requests at the same priority as project constraints (rejected because they crowd the bounded screen).
+- **Limits:** matching is deterministic, lexical and conservative, not semantic. Unrecognized or ambiguous changes
+  remain visible as unresolved or conflict material. The view remains read-only and changes neither D35 extraction
+  nor D41's default chronological excerpts.

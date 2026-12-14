@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Opt-in `researchatlas instructions --standing` and a deterministic API for established project guidance, tentative
+  natural-language candidates, task-local scope, explicit replacement/retraction/exception history and conflicts
+  across selected Codex, Claude and Copilot user sections (D44). Existing chronological excerpts are unchanged;
+  no new store, model call or automatic application is added.
+- Refine D44 attribution and display: retain D35 live USER suffixes with handoff provenance, keep named task-only
+  directions local, detect specific literal conflicts, leave reported material unresolved, and prioritize compact
+  coherent groups with reliable UTF-8 pipe output (D45).
 - Opt-in `researchatlas observations update/read/search` refreshes a compact body-free index and discovers unique
   Codex/Claude Code tool pairs with fielded length-aware lexical ranking (D43). Warm reads validate source digests
   before reusing integrity-checked summaries. Exact content remains behind D42 `tool-result`; no excerpts, prompts

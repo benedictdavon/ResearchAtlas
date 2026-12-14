@@ -446,7 +446,8 @@ must agree with the source filename or the containing session for a subagent.
 
 The lookup is over the current indexed snapshot, not an inventory of newly arrived files: run `extract` first after
 new sessions arrive. It does not accept a source path or inspect Copilot data. D42 itself adds no persistent
-observation format; D43 adds a separate opt-in compact index, while standing guidance remains deferred.
+observation format; D43 adds a separate opt-in compact index. D44 adds an opt-in standing view over indexed user
+sections without changing this observation format.
 
 ## Compact tool observations (D43)
 
@@ -495,3 +496,56 @@ no stemming or CJK segmentation and can miss paraphrases. Search scans all eligi
 outside the retained window. Recent rows in `read` are session-local and may share a call ID across sessions.
 Only `search` checks project-wide uniqueness before suggesting a match. Use `tool-result`
 when a call ID is already known. Standing instructions and normal `extract`/`find` behavior are unchanged.
+
+## Standing guidance (D44, refined by D45)
+
+`instructions --standing` reads the current generated index and condensed files. It accepts fresh rows selected by
+`cwd` under configured `project.roots`, after applying the current cwd and ID exclusions. It does not include the
+broader `project.cwd_also` parent or sibling sessions. Codex and Claude must be root sessions. Copilot chat, agent
+and transcript rows are eligible; only their condensed `USER` sections supply statements. The current extraction
+fingerprint, provider/session alias, condensed header, cwd and user heading count must match. It never opens raw
+transcripts. D35's attributed live suffix and later genuine USER turns remain eligible even when their session has
+T3 inline or replay diagnostics. Those diagnostics are retained as evidence metadata. Replayed history, ambiguous
+handoffs and unattributed leads have no eligible USER section and cannot become rules. Stale selected evidence
+fails the command; excluded or mention-selected rows cannot become standing guidance.
+
+Use one declaration or change per sentence. These forms are recognized:
+
+```text
+Standing: Always run the unit tests before sharing a result.
+Project-wide: Prefer pathlib when constructing filesystem paths.
+Tentative standing instruction: We should keep generated files under work/.
+Task-local: Use a temporary directory for this test.
+Replace g-0123456789abcdef: Run unittest for the complete suite.
+Retract g-0123456789abcdef: The policy no longer applies.
+Exception to g-0123456789abcdef for docs-only changes: Skip the test run.
+```
+
+`Standing:` and `Project-wide:` establish a project rule. A clear phrase such as `For this project` or `Going
+forward` also establishes project scope. Ordinary directives and preferences stay tentative; repetition and
+recency do not make them current. `Task-local:` and clear current-task wording remain local, including a specific
+named task followed by `only`. Attribution is checked at paragraph and sentence boundaries before statements are
+split. Advice questions, examples from elsewhere, quoted or reported directives, pasted context, dialogue,
+block quotes, fenced sections, non-USER headings and incomplete turns do not establish rules. An unscoped request
+stays tentative; a narrow conditional remains unresolved unless its subject and action clearly relate it to a
+project rule. When several rules could fit, they stay unresolved rather than silently choosing one.
+
+The command assigns each rule a stable `g-` plus 16-hex-digit ID from its normalized wording and scope. Copy the ID
+shown beside a rule into an explicit replacement, retraction or scoped exception. Each change retains its own wording,
+condition and provider/session/section citation. A change to an unknown ID is printed as unresolved. Competing
+changes from one rule and mutually exclusive alternatives on the same subject and operation, including different
+literal values, are shown without choosing a current version. Timestamps do not choose a winner.
+
+A conditional directive such as `For docs-only changes, skip test execution` remains unresolved because it does not
+identify a rule; a matching subject and action keep the relevant rule from appearing unconditionally current. An
+adjacent `Unless ...` or `Except ...` continuation stays with its preceding rule even if it names no shared topic,
+when that is the only plausible rule. If multiple rules could own the continuation, it remains unresolved. Use the
+ID-based `Exception to <id>` form when that relationship is unclear. Replacement cycles are conflicts.
+
+The display is read-only and never applies a rule. It prioritizes established project constraints and coherent
+conflict groups over unspecified one-off requests. Each rule, its full supersession path and its exceptions remain
+one byte-budget group; connected conflicts remain together. If a group does not fit, it is omitted and counted.
+Evidence references are compact and retain a handoff marker when the source session has D35 diagnostics. The CLI
+measures the limit in UTF-8 bytes and writes standing output as UTF-8 on pipes, including on Windows. The reusable
+API is `atlaslib.standing.collect_standing(cfg)`, `analyze_standing(turns)` and `render_standing(result, budget)`.
+The chronological `instructions` default remains D41-compatible.
