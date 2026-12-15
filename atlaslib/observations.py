@@ -515,9 +515,10 @@ def _text_features(values, terms, phrases):
 class _SearchIndex:
     """Length-normalized, fielded BM25 statistics over transient tool-pair features."""
 
-    def __init__(self, terms, phrases):
+    def __init__(self, terms, phrases, *, include_match_fields=False):
         self.terms = terms
         self.phrases = phrases
+        self.include_match_fields = include_match_fields
         self.documents = 0
         self.action_length = 0
         self.result_length = 0
@@ -590,6 +591,9 @@ class _SearchIndex:
                 phrase_idf = sum(self._idf(term, self.any_df) for term in phrase) / 2
                 score += 0.35 * phrase_idf * min(count, 2)
             candidate["rank_score"] = round(score * 1_000_000)
+            if self.include_match_fields:
+                candidate["action_query_match_count"] = len(set(action["tf"]) & set(self.terms))
+                candidate["result_query_match_count"] = len(set(result["tf"]) & set(self.terms))
             ranked.append((call_id, candidate))
         ranked.sort(
             key=lambda item: (
@@ -756,9 +760,15 @@ def _flatten_observations(sessions, limit):
     return rows
 
 
-def _refresh_impl(cfg, mode, query=None, limit=10):
+def _refresh_impl(cfg, mode, query=None, limit=10, *, include_source_digest=False, include_match_fields=False):
     if mode not in {"update", "read", "search"}:
         raise d42.ToolResultError("unsupported observation operation")
+    if (
+        not isinstance(include_source_digest, bool)
+        or not isinstance(include_match_fields, bool)
+        or ((include_source_digest or include_match_fields) and mode != "search")
+    ):
+        raise d42.ToolResultError("source digests and match fields are available only for explicit search verification")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_SEARCH_LIMIT:
         raise d42.ToolResultError(f"limit must be between 1 and {MAX_SEARCH_LIMIT}")
     terms, phrases = _query_terms(query) if mode == "search" else ((), ())
@@ -780,7 +790,8 @@ def _refresh_impl(cfg, mode, query=None, limit=10):
     reused_sessions = 0
     search_counts = {} if mode == "search" else None
     search_event_count = [0] if mode == "search" else None
-    search_index = _SearchIndex(terms, phrases) if mode == "search" else None
+    search_index = _SearchIndex(terms, phrases, include_match_fields=include_match_fields) if mode == "search" else None
+    source_digests = {} if mode == "search" and include_source_digest else None
     scanned_sessions = 0
 
     for session_rank, candidate in enumerate(candidates):
@@ -805,6 +816,8 @@ def _refresh_impl(cfg, mode, query=None, limit=10):
                 session_id=sid,
             )
             _, digest = d42._read_transcript(candidate, None, return_digest=True, event_callback=collector.consume)
+            if source_digests is not None:
+                source_digests[(source, sid)] = digest
             scanned_sessions += 1
             calls = collector.finish()
             unchanged = (
@@ -855,6 +868,8 @@ def _refresh_impl(cfg, mode, query=None, limit=10):
                 suppressed.add(call_id)
             else:
                 candidate.pop("_session_rank", None)
+                if source_digests is not None:
+                    candidate["source_digest"] = source_digests[(candidate["source"], candidate["session_id"])]
                 matches.append(candidate)
         matches = matches[:limit]
 
@@ -937,13 +952,15 @@ def _worker_config(cfg):
     return payload
 
 
-def _run_worker(cfg, mode, *, query=None, limit=10):
+def _run_worker(cfg, mode, *, query=None, limit=10, include_source_digest=False, include_match_fields=False):
     payload = _worker_config(cfg)
     request = {
         "cfg": json.loads(payload),
         "mode": mode,
         "query": query,
         "limit": limit,
+        "include_source_digest": include_source_digest,
+        "include_match_fields": include_match_fields,
     }
     raw_request = _json_bytes(request)
     if len(raw_request) > WORKER_REQUEST_BYTES:
@@ -998,7 +1015,14 @@ def _worker_main():
         if not isinstance(cfg.get("project"), dict) or not isinstance(cfg.get("sources"), dict):
             raise d42.ToolResultError("observation worker request is invalid")
         cfg["project"]["work_dir"] = Path(cfg["project"]["work_dir"])
-        report = _refresh_impl(cfg, request.get("mode"), request.get("query"), request.get("limit", 10))
+        report = _refresh_impl(
+            cfg,
+            request.get("mode"),
+            request.get("query"),
+            request.get("limit", 10),
+            include_source_digest=request.get("include_source_digest", False),
+            include_match_fields=request.get("include_match_fields", False),
+        )
         rendered = _format_report(report)
         status = 0
     except d42.ToolResultError as exc:
@@ -1021,9 +1045,16 @@ def read_observations(cfg, limit=10):
     return _run_worker(cfg, "read", limit=limit)
 
 
-def search_observations(cfg, query, limit=10):
+def search_observations(cfg, query, limit=10, *, include_source_digest=False, include_match_fields=False):
     """Rank action/result pairs by lexical relevance without persisting query matches."""
-    return _run_worker(cfg, "search", query=query, limit=limit)
+    return _run_worker(
+        cfg,
+        "search",
+        query=query,
+        limit=limit,
+        include_source_digest=include_source_digest,
+        include_match_fields=include_match_fields,
+    )
 
 
 def cmd_observations(cfg, args):

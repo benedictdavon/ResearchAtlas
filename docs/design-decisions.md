@@ -534,3 +534,37 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   survival across power loss. Citations are not verified, and temporal intervals express the curator's asserted
   dates rather than independently establishing them. Invalid UTF-8, malformed JSON, or a missing/ambiguous
   `recorded_at` cannot be classified by a cutoff and makes the query fail closed.
+
+## D47. Fuse opt-in retrieval strategies and verify source references
+
+- **Why:** D26/D30 search provides broad lexical recall, while D41–D46 add narrower evidence with stronger scope,
+  provenance and time rules. Returning one strategy alone can miss a complementary match; trusting a stored citation
+  without reopening its source can surface stale, redirected or edited evidence.
+- **Decision:** add an opt-in `retrieve` CLI and reusable `retrieve` / `compare_strategies` APIs. Independently
+  rank curated knowledge, current root USER sections and D43 observations. BM25 recall and all-term/phrase precision
+  rank candidates within each strategy; reciprocal-rank fusion compares strategy ranks, never raw scores with
+  incompatible scales. Reparse matching configured Codex/Claude root sessions and compare their D35 body plus
+  indexed time, scope, provider and handoff metadata with the current source. For explicit tool-observation searches,
+  discover pairs with D43, then verify at most 100 candidates in one strict D42 source scan; compare whole-source
+  SHA-256 digests and exact call/session/line references. Return metadata and citations only. D46 groups retain exact
+  effective and recorded times, exact scope, alternatives, withdrawals and conflicts. One UTF-8 budget covers the
+  full JSON report, metadata and citations; conflict groups stay atomic.
+- **Source checks:** generated file citations use `[file:<path>:<1-based-line>]`; `#heading` citations remain
+  supported. Relative paths resolve only inside configured knowledge/project roots, ambiguous matches and redirected
+  ancestors are rejected. Generated session citations use `[codex|claude:<full-id>#<USER-section>]`; current root
+  selection, provider configuration, exclusions and replay filtering still apply. Legacy dated session references
+  are accepted only when they resolve uniquely. Manual file citations contain no historical digest, so verification
+  confirms only that their current file/line/heading exists. Unsupported citations remain unverified. Source
+  existence and citation resolution never establish claim truth.
+- **Alternatives:** merge snippets from existing `find` output (rejected because it includes broader, less scoped
+  session content and does not check current sources); persist retrieved bodies (rejected because D43 already has a
+  body-free store and D42 is the explicit exact-content route); scan tools on every search (rejected because tool
+  discovery is opt-in); select a latest D46 value (rejected because time and exact-scope conflict semantics must be
+  preserved).
+- **Limits:** retrieval remains lexical, English-token based and offline. It ranks at most 2,000 USER turns spanning
+  at most 100 distinct root sessions; D43 returns at most 20 candidates. One retrieval worker has a 150-second
+  deadline; D43 and D42 source scans retain their 60-second deadlines and existing 256 MiB/file, 512 MiB/project
+  transcript limits. Knowledge reads cap each file at 4 MiB and the set at 32 MiB. Citation checks cap each file at
+  8 MiB and unique fact citations at 512 (including no more than 100 tool citations per batch). Copilot session
+  retrieval, paraphrases and claim-truth validation are not included. A D43 search may refresh its existing
+  body-free observation snapshot; other strategies add no store or default behavior change.

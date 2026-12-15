@@ -26,6 +26,7 @@ Windows, so a saved report can always be read back by `mark-reviewed`.
 | [`find`](#find) | Search knowledge, verified paths and condensed sessions |
 | [`state`](#state) | Check the working-memory pages (`CURRENT_STATE.md`, `handovers/`) |
 | [`facts`](#facts-d46) | Query or append manually reviewed, cited temporal facts |
+| [`retrieve`](#retrieve-d47) | Combine source-checked knowledge, session, tool-observation and temporal retrieval |
 | [`import-copilot`](#import-copilot) | Install VS Code Chat logs uploaded from a client PC |
 
 ## `init`
@@ -386,3 +387,57 @@ tailing. The D43 reader uses D42's one-shot 60-second worker and 512 MiB project
 terms, 512 word tokens and 8,192 UTF-8 bytes, and scans at most 100,000 tool events or 10,000 matching call IDs.
 Narrow `[project].roots` if a bounded limit is reached. Copilot results, stemming, paraphrase matching, excerpts,
 standing guidance and automatic code changes are not part of D43.
+
+## `retrieve` (D47)
+
+```text
+researchatlas retrieve WORDS... [--strategy knowledge|sessions|observations|facts]...
+                           [--include-tools] [--budget BYTES]
+                           [--as-of INSTANT] [--known-at INSTANT] [--task ID] [--branch NAME]
+```
+
+The default combines curated `knowledge/*.md` with current root USER sections from configured Codex and Claude
+sessions. It applies deterministic BM25 lexical ranking and a higher precision route for complete-term and exact
+phrase matches, then fuses the selected strategy ranks and deduplicates identical evidence. Each result carries its
+citation, match type, scope/provenance, source-check status and an explicit `claim_status: unverified`. Checking a
+citation confirms that its source can be reopened; it does not establish that the source supports a claim or that the
+claim is true.
+
+Repeat `--strategy` to select or compare sources. The reusable `atlaslib.retrieval.compare_strategies(cfg, query)`
+API returns one report per selected strategy and a combined report, each subject to the requested report budget.
+The complete comparison object shares one global UTF-8 byte budget across those reports.
+Candidates are ranked inside each strategy, then fused with reciprocal-rank scores so an observation's larger raw
+BM25 score cannot dominate a different route. Tool scanning is opt-in: pass `--include-tools` or
+`--strategy observations`. D43 searches action and result text transiently; one bounded D42 batch scan reopens all
+returned pairs and checks their session, call, line references and source digest. The unified report contains
+observation metadata and citations, not tool bodies or digests. Use `tool-result --call-id` to inspect the exact pair.
+Each tool row stores `source` and `session_id` once. The `action_ref` and `result_ref` fields give the line and
+optional block within that session.
+
+The session strategy selects only current, configured, root sessions under `project.roots` that were selected by
+working directory. It honors exclusions and D35 attribution, reparses matching Codex/Claude sources, and rejects
+changed or redirected sources and tampered condensed text or indexed time/scope metadata. Generated citations use
+`[codex:<full-id>#<section>]` or `[claude:<full-id>#<section>]` and resolve to one exact current root USER section.
+The strategy does not search Copilot sessions. It checks source identity and freshness, while claim truth remains
+unverified.
+
+The facts strategy requires `--as-of`; optional `--known-at` defaults to that time, and `--task`/`--branch` use
+D46's exact scope rules. Surfaced temporal groups retain their original effective and recorded times, scope,
+alternatives, withdrawals, conflicts and citations. File citations with `:line` or `#heading` are checked against
+current, non-redirected sources within the configured knowledge directory or project roots. A file citation has
+no historical digest, so its check only establishes that the present target exists. Session citations resolve
+exactly as above. Tool citations
+remain unverified unless tool scanning is explicitly selected; unsupported manual citations remain unverified.
+Supplying `--as-of`, `--known-at`, `--task` or `--branch` without selecting `facts` is an error.
+
+`--budget` is one UTF-8 byte limit for the complete JSON report, including query, diagnostics, result metadata and
+citations (256–65,536 bytes; default 16,000). Results are packed whole. Conflict groups and their evidence are kept
+atomic; if a conflict cannot fit, the command fails instead of hiding an alternative. The report counts other omitted
+results. Search accepts at most 8,192 query bytes and 128 distinct lexical terms. It ranks at most 2,000 matching
+USER turns across 100 root sessions; D43 returns at most 20 candidates. Knowledge reads cap each file at 4 MiB and
+all knowledge at 32 MiB. Source and citation reads run in killable workers: D47 has a 150-second deadline, while
+D42/D43 scans retain their 60-second deadlines and 256 MiB/file, 512 MiB/project transcript limits. A fact query
+matches at most 512 groups and checks at most 512 unique citations, including at most 100 tool citations in one
+batch. File citation checks cap each file at 8 MiB and the set at 32 MiB. Search is offline and read-only except
+that an explicitly selected D43 observation search may refresh its existing body-free
+`work/tool-observations.json` snapshot.

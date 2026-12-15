@@ -294,3 +294,120 @@ Formatting and change-specific lint pass. The existing import ordering in
 `tests/test_cache.py` still fails full lint. Keep this manual ledger opt-in.
 A killed writer can leave a lock, and a citation alone cannot verify a claim.
 These results measure temporal resolution, with no model calls or QA scores.
+
+## 5. Retrieval and verification controls, 14 December 2026
+
+Run `python -m evaluation.memory_experiments.audit_fusion` on the same 50
+public AMA development exports. Two runs returned identical aggregates.
+Rank BM25 actions and BM25 actions plus full output separately. Combine
+by alternating candidates starting with actions, or by adding reciprocal
+ranks with offset 60. Deduplicate by step within a trajectory. Remove the
+exporter's entire step heading in the masked indexes, leaving the question
+and original content unchanged. Reference answers enter only after ranking
+and packing. Counts below require every cited step in the specified set.
+
+| Diagnostic | Actions | Full | Alternate | Reciprocal ranks |
+| --- | ---: | ---: | ---: | ---: |
+| Explicit, top 5 of 136 questions | 89 | 75 | 85 | 86 |
+| Explicit, masked top 5 | 29 | 27 | 28 | 33 |
+| Explicit, top 10 | 98 | 89 | 96 | 99 |
+| Explicit, 16,000 bytes | 99 | 92 | 100 | 99 |
+| Additional, top 5 of 66 questions | 12 | 13 | 14 | 16 |
+| Additional, 16,000 bytes | 20 | 25 | 21 | 20 |
+| Mean bytes per question across 200 packed reports | 14,400 | 15,189 | 15,195 | 15,190 |
+
+Every packed arm uses the same whole action/result blocks with session
+and call IDs, skipping blocks that cannot fit. Byte counts exclude prompts
+and model overhead. These are independent ranking controls before D47.
+Masking tests sensitivity to the export format. It does not establish that
+the remaining cases require semantic understanding. Reciprocal ranks won
+four and lost four explicit questions against action search after packing.
+Full results recovered 140/247 additional steps versus 118 for actions,
+while losing seven complete explicit questions net. Avoid adopting a single
+fusion rule on these results. Check D47 under both candidate and byte limits,
+with separate scoring for source integrity and missing evidence. No reader
+or judge ran, and no new confirmation queries were opened.
+
+### Interrupted D47 draft, 15 December 2026
+
+The initial implementation passed seven focused Windows tests. Independent
+synthetic checks found two non-round-tripping citations. The file verifier
+rejected a generated knowledge line reference, and the session verifier
+did not recognize the generated Claude section. The citation collector
+also returned an empty set for a withdrawn fact with two sources. Hold
+integration pending fixes, including bounded reads and avoiding one full
+lookup process per observation candidate.
+
+For the timing control use `python -m evaluation.memory_experiments.audit_retrieval --sample`.
+The sample takes the first question in cases 001, 006, through 046, chosen
+by index before scoring. The local draft copy lives under
+`work/memory_experiments/six-priorities/p5-control` with the committed
+`a249791` dependencies. The ten cold queries took 28.59 s total, median
+2.76 s including worker startup, index updates and report serialization.
+All 180 returned tool locators matched independent source and line checks.
+The reports totaled 155,474 bytes. The top five contained every explicit
+step for 6/10 questions, increasing to 7/10 with the full 16,000-byte
+report. These are discovery reports containing metadata. Reading result
+bodies would add cost. D43 counts the compact JSON encoding of the value
+and extra data for its size field. The first audit incorrectly compared
+that field to raw string length and stopped on the first case. The corrected
+audit checks the encoded size. Repeat on the revised implementation and
+use the full 200 questions for the development comparison.
+
+### D47 integration, 15 December 2026
+
+The revised verifier reopened generated file, Claude and Codex USER
+citations, and reported both evidence sources for a withdrawn fact.
+The first ten-question run with a single batched D42 verification scan
+per query took 4.79 seconds (457 ms median) versus 28.59 seconds for
+per-candidate lookups. Both returned 180 correct references. Ranking
+also changed, so this timing comparison covers the entire revision.
+
+Run the following on the public development exports, choosing new output
+names. The last two commands use tiktoken 0.12.0 with cached o200k_base.
+
+```text
+python -m evaluation.memory_experiments.audit_retrieval --requests compact.gz
+python -m evaluation.memory_experiments.audit_retrieval --replay-layout compact.gz verbose.gz
+python evaluation/memory_experiments/tokens.py compact.gz compact.jsonl
+python evaluation/memory_experiments/tokens.py verbose.gz verbose.jsonl
+```
+
+Sum column four (one-based) in each JSONL. The replay restores repeated
+session identifiers, verification wording and field labels at the same
+16,000-byte cap. It reproduced the ten original reports byte for byte
+and matched the full pre-compaction run's total bytes and locator count.
+The first compaction attempt shortened the text used for tie-breaking.
+It changed tied ordering on four sample questions and increased tokens
+from 47,899 to 48,580. Keeping that text stable and sharing session IDs
+between line references reduced this to 39,420. All ten prefixes matched.
+
+| Public AMA development, 200 questions | Batched, verbose | Batched, compact |
+| --- | ---: | ---: |
+| Verified tool locators | 3,386 | 3,741 |
+| Total response bytes | 2,967,272 | 2,640,817 |
+| Response tokens, offline proxy | 908,721 | 743,922 |
+| All explicit steps present, 136 questions | 104 | 105 |
+| Explicit steps located, 564 targets | 368 | 379 |
+| All additional steps present, 66 questions | 32 | 34 |
+| Additional steps located, 247 targets | 119 | 130 |
+
+Every verbose locator was retained. The 18.14% proxy reduction covers
+discovery output only. It excludes reader input outside the report, tool
+bodies and follow-up calls. These metrics cannot establish answer quality.
+The compact run took 117.6 s, median 583 ms, including process launch,
+observation refresh, verification and formatting. The verbose run took
+101.0 s, median 483 ms. Concurrent test workloads differed. No latency
+gain from compaction is established. Neither run includes initial extraction.
+
+At five hits the compact route completed 83 explicit questions versus
+89 with action BM25, while recovering 53 additional references versus 43.
+At ten it completed 97 explicit questions. The 20-candidate ceiling and
+lexical matching remain limits. Keep tool search opt-in. The diagnostic
+checks every returned call ID, action and result line and encoded result
+length. It measures pointers, unlike the earlier whole-result packing test.
+All fixtures were public development or synthetic. No live inference.
+
+Windows ran 499 tests (three skipped), the isolated copy 471 (four skipped),
+and Ubuntu WSL passed all 20 focused tests. Formatting passed. Full lint
+still reports only the unrelated `tests/test_cache.py` import order.

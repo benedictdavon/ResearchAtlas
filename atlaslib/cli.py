@@ -12,6 +12,7 @@ Subcommands (see docs/cli.md):
   tool-result retrieve one exact Codex or Claude Code tool result and earlier dependencies
   observations incrementally update, read or search compact project-scoped tool observations (D43)
   facts     record and query cited project facts by effective time and knowledge time (D46)
+  retrieve  combine verified project evidence from selected retrieval strategies (D47)
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
   state     check the working-memory pages (CURRENT_STATE.md, handovers/); read-only (D33)
 
@@ -33,6 +34,7 @@ from atlaslib.instructions import cmd_instructions
 from atlaslib.observations import MAX_SEARCH_LIMIT, cmd_observations
 from atlaslib.paths import cmd_paths
 from atlaslib.refresh import cmd_refresh
+from atlaslib.retrieval import DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET, cmd_retrieve
 from atlaslib.review import cmd_mark_reviewed
 from atlaslib.state import cmd_state
 from atlaslib.tool_results import DEFAULT_OUTPUT_BUDGET, MAX_OUTPUT_BUDGET, cmd_tool_result
@@ -197,6 +199,32 @@ def main(argv=None):
 
     for p in facts_sub.choices.values():
         p.set_defaults(func=temporal.cmd_facts)
+
+    p = sub.add_parser("retrieve", help="combine lexical and precise source-checked retrieval strategies (D47)")
+    p.add_argument("query", nargs="+", help="search terms")
+    p.add_argument(
+        "--strategy",
+        choices=("knowledge", "sessions", "observations", "facts"),
+        action="append",
+        help="strategy to run; repeat to compare or combine (default: knowledge and sessions)",
+    )
+    p.add_argument(
+        "--include-tools",
+        action="store_true",
+        help="also search D43 action and result observations, then verify each hit with D42",
+    )
+    p.add_argument(
+        "--budget",
+        type=int,
+        default=DEFAULT_BUDGET,
+        help=f"global UTF-8 JSON output limit, including metadata and citations ({MIN_BUDGET}-{MAX_BUDGET}, "
+        f"default {DEFAULT_BUDGET})",
+    )
+    p.add_argument("--as-of", help="effective-time query for the facts strategy; requires explicit timezone")
+    p.add_argument("--known-at", help="knowledge-time cutoff for facts; defaults to --as-of")
+    p.add_argument("--task", help="exact task scope for facts")
+    p.add_argument("--branch", help="exact branch scope for facts")
+    p.set_defaults(func=cmd_retrieve)
 
     p = sub.add_parser("find", help="search knowledge/, paths.jsonl and condensed sessions (docs/cli.md, find)")
     p.add_argument(

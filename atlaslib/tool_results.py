@@ -32,6 +32,7 @@ MAX_CAUSAL_EVENTS = 10_000
 MAX_CAUSAL_LINKS = 3
 LOOKUP_TIMEOUT_SECONDS = 60
 MAX_WORKER_REQUEST_BYTES = 1024 * 1024
+MAX_BATCH_VERIFY_IDS = 100
 
 CALL_ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,200}\Z")
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
@@ -834,6 +835,76 @@ def _retrieve_tool_result_impl(cfg, call_id):
     return report
 
 
+def _verify_tool_results_impl(cfg, call_ids):
+    """Recheck many D43 candidates in one strict project scan, retaining only pair metadata."""
+    if (
+        not isinstance(call_ids, list)
+        or not call_ids
+        or len(call_ids) > MAX_BATCH_VERIFY_IDS
+        or any(not isinstance(call_id, str) or not CALL_ID_RE.fullmatch(call_id) for call_id in call_ids)
+        or len(set(call_ids)) != len(call_ids)
+    ):
+        raise ToolResultError(f"batch verification requires 1 to {MAX_BATCH_VERIFY_IDS} unique valid call IDs")
+
+    wanted = set(call_ids)
+    roots = _source_roots(cfg)
+    rows = _read_index(work_paths(cfg)["sessions_index"])
+    candidates = _selected_sessions(cfg, rows, roots)
+    found = {call_id: [] for call_id in call_ids}
+
+    for candidate in candidates:
+        per_session = {}
+
+        def collect(event, session=per_session):
+            call_id = event.get("call_id")
+            if call_id not in wanted:
+                return
+            state = session.setdefault(call_id, {"actions": 0, "results": 0, "events": {}})
+            kind = event["kind"]
+            state[kind + "s"] += 1
+            if state[kind + "s"] == 1:
+                # Keep no action inputs or result bodies in the batch report or its retained state.
+                state["events"][kind] = {
+                    key: event[key]
+                    for key in ("kind", "call_id", "has_value", "family", "order", "line", "block", "tool", "ref")
+                }
+
+        _, source_digest = _read_transcript(candidate, None, return_digest=True, event_callback=collect)
+        for call_id, state in per_session.items():
+            found[call_id].append((candidate, state, source_digest))
+
+    results = {}
+    for call_id in call_ids:
+        sessions = found[call_id]
+        if len(sessions) != 1:
+            reason = (
+                "call ID is missing from the current project sources"
+                if not sessions
+                else ("call ID occurs in multiple indexed project sessions")
+            )
+            results[call_id] = {"status": "rejected", "reason": reason}
+            continue
+        candidate, state, source_digest = sessions[0]
+        action = state["events"].get("action")
+        result = state["events"].get("result")
+        if state["actions"] != 1 or state["results"] != 1 or action is None or result is None:
+            results[call_id] = {"status": "rejected", "reason": "action/result pair is incomplete or ambiguous"}
+            continue
+        if not _complete_pair(action, result):
+            results[call_id] = {"status": "rejected", "reason": "action/result pair is not complete and ordered"}
+            continue
+        results[call_id] = {
+            "status": "verified_current_source",
+            "source": candidate["source"],
+            "session_id": candidate["id"],
+            "action_ref": action["ref"],
+            "result_ref": result["ref"],
+            "source_digest": source_digest,
+            "claim_verified": False,
+        }
+    return {"schema": "researchatlas.tool-result-verification.v1", "results": results}
+
+
 def _worker_main():
     """One-shot child entry point so the caller can kill blocked network filesystem reads."""
     try:
@@ -843,11 +914,18 @@ def _worker_main():
         request = _json_line(raw, "tool-result worker request")
         cfg = request.get("cfg") if isinstance(request, dict) else None
         call_id = request.get("call_id") if isinstance(request, dict) else None
+        call_ids = request.get("call_ids") if isinstance(request, dict) else None
         if not isinstance(cfg, dict) or not isinstance(cfg.get("project"), dict):
             raise ToolResultError("tool-result worker request has invalid configuration")
         cfg["project"]["work_dir"] = Path(cfg["project"]["work_dir"])
-        report = _retrieve_tool_result_impl(cfg, call_id)
-        rendered = format_tool_result(report, MAX_OUTPUT_BUDGET)
+        if "call_ids" in request:
+            report = _verify_tool_results_impl(cfg, call_ids)
+            rendered = json.dumps(report, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+            if len(rendered.encode("utf-8")) > MAX_OUTPUT_BUDGET:
+                raise ToolResultError("tool-result verification report exceeds its bounded output limit")
+        else:
+            report = _retrieve_tool_result_impl(cfg, call_id)
+            rendered = format_tool_result(report, MAX_OUTPUT_BUDGET)
         status = 0
     except ToolResultError as exc:
         rendered = json.dumps({"error": str(exc)}, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
@@ -861,14 +939,13 @@ def _worker_main():
     return status
 
 
-def retrieve_tool_result(cfg, call_id):
-    """Return one exact pair through a killable worker with a 60-second source-read deadline."""
+def _run_lookup_worker(cfg, lookup):
     try:
         project = cfg["project"]
         work_dir = Path(project["work_dir"]).absolute()
         sources = cfg.get("sources", {})
         request = {
-            "call_id": call_id,
+            **lookup,
             "cfg": {
                 "sources": {
                     key: os.fspath(sources[key]) for key in ("codex_sessions", "claude_projects") if sources.get(key)
@@ -921,10 +998,26 @@ def retrieve_tool_result(cfg, call_id):
     if process.returncode != 0:
         error = response.get("error")
         raise ToolResultError(error if isinstance(error, str) else "tool-result source scan failed safely")
+    return response
+
+
+def retrieve_tool_result(cfg, call_id):
+    """Return one exact pair through a killable worker with a 60-second source-read deadline."""
+    response = _run_lookup_worker(cfg, {"call_id": call_id})
     schema = response.get("schema")
     if not isinstance(schema, str) or not schema.startswith("researchatlas.tool-result."):
         raise ToolResultError("tool-result worker returned no evidence report")
     return response
+
+
+def verify_tool_results(cfg, call_ids):
+    """Verify a bounded list of tool citations with one killable scan and no body disclosure."""
+    response = _run_lookup_worker(cfg, {"call_ids": call_ids})
+    if response.get("schema") != "researchatlas.tool-result-verification.v1" or not isinstance(
+        response.get("results"), dict
+    ):
+        raise ToolResultError("tool-result worker returned an invalid verification report")
+    return response["results"]
 
 
 def _validate_budget(budget):

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Opt-in `researchatlas retrieve` and a reusable multi-strategy API that fuses lexical and precise knowledge/session
+  matches by reciprocal rank, rechecks exact current file/session citations, optionally discovers D43 tool
+  observations and verifies them in one digest-checked D42 batch scan, and preserves D46 time/scope/conflicts within
+  one global UTF-8 byte budget (D47).
 - Opt-in `researchatlas facts record/query/retract` and a reusable bitemporal API for manually reviewed, cited facts,
   exact task/branch scope, explicit corrections and retractions, conflicts and bounded historical queries (D46).
   Concurrent writers share a lock. Citations remain curator-supplied references.
