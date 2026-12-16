@@ -568,3 +568,27 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   8 MiB and unique fact citations at 512 (including no more than 100 tool citations per batch). Copilot session
   retrieval, paraphrases and claim-truth validation are not included. A D43 search may refresh its existing
   body-free observation snapshot; other strategies add no store or default behavior change.
+
+## D48. Freeze controlled retrieval contexts and import results as data
+
+- **Why:** priority 6 needs equal histories, questions and UTF-8 budgets before evidence is scored. Benchmark-specific
+  answer flows cannot establish retrieval coverage, and executing third-party adapters would make an offline
+  comparison difficult to audit.
+- **Decision:** add an offline evaluator under evaluation/memory_experiments/controlled.py. Normalize each history
+  to stable source IDs, scope/history IDs, roles, and optional speaker/timestamp metadata; normalize each query to a
+  stable question ID. Freeze chronological, recency, BM25 and the real D41 selector with deterministic history,
+  query and budget digests. Read evidence labels only through a separate scoring input. Check every context hash,
+  source excerpt, citation, budget byte, setting, row key and cohort before scoring. Report retrieval coverage and
+  paired outcomes separately from downstream answers.
+- **Interoperability:** imports contain JSON data only. An imported context must match the frozen history, question,
+  budget, source citations and complete question set. A downstream score binds the history, question, budget,
+  retrieval settings and context digests. All systems share reader and judge settings. Provenance distinguishes direct, imported and
+  published artifacts. New outputs always use fresh directories.
+- **Alternatives:** execute adapters supplied by other systems (rejected because code execution obscures the evidence
+  boundary); translate legacy answer scores to new contexts (rejected because outcomes are context-specific); claim
+  D47 parity from a flat common history (rejected because D47 requires indexed, source-verified atlas evidence).
+- **Limits:** the benchmark adapters read prepared public development artifacts only. AMA-Bench retrieval labels
+  cover explicit step references in the question. MemoryCode does not annotate evidence turns, so its retrieval
+  coverage remains unknown. D41 sees user-role evidence only. The harness does not run readers or judges, calculate
+  answer accuracy, execute external systems, or establish that a supplied cohort label is truthful. Hashes detect
+  changes relative to the stored manifest but are not signatures against coordinated artifact and manifest edits.

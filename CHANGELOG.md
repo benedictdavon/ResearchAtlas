@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Add the offline controlled evaluation harness (D48): label-blind chronological, recency, BM25 and D41 contexts,
+  data-only external imports, evidence coverage diagnostics, and downstream score binding to exact context/settings.
 - Opt-in `researchatlas retrieve` and a reusable multi-strategy API that fuses lexical and precise knowledge/session
   matches by reciprocal rank, rechecks exact current file/session citations, optionally discovers D43 tool
   observations and verifies them in one digest-checked D42 batch scan, and preserves D46 time/scope/conflicts within

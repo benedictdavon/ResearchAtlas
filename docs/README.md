@@ -26,7 +26,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 |------|----------|
 | [background.md](background.md) | Why ResearchAtlas exists, the kind of project it was built for, and what hasn't been tested |
 | [architecture.md](architecture.md) | Goal, non-goals, layout, the transcript-source interface and the generated data files |
-| [design-decisions.md](design-decisions.md) | Decision log (D1–D47): what was decided, alternatives, and why. Code comments cite these numbers |
+| [design-decisions.md](design-decisions.md) | Decision log (D1–D48): what was decided, alternatives, and why. Code comments cite these numbers |
 | [roadmap.md](roadmap.md) | Deferred components and the trigger that would justify building each |
 
 ### Evaluation
@@ -39,6 +39,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 | [memory-benchmark-pilot.md](memory-benchmark-pilot.md) | LongMemEval pilot: ResearchAtlas against no memory, full history and BM25 |
 | [memory-retrieval-phase2.md](memory-retrieval-phase2.md) | Phase 2: ranked and multi-hit `find`, a controlled ablation, isolation fixes and the holdout plan |
 | [memory-allocation-phase3.md](memory-allocation-phase3.md) | Phase 3: splitting the reader context between curated knowledge and transcripts, what curation adds, and the updated holdout protocol |
+| [controlled evaluation](../evaluation/memory_experiments/controlled.md) | Freeze and compare retrieval contexts offline, import external results as data, and score evidence coverage |
 
 ### Agent prompts
 

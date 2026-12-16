@@ -411,3 +411,223 @@ All fixtures were public development or synthetic. No live inference.
 Windows ran 499 tests (three skipped), the isolated copy 471 (four skipped),
 and Ubuntu WSL passed all 20 focused tests. Formatting passed. Full lint
 still reports only the unrelated `tests/test_cache.py` import order.
+
+## 6. Paired evaluation plan, 15 December 2026
+
+Before evaluating the new comparison harness, froze the existing 440
+development questions in 185 histories at `988518e`. The local file
+`work/memory_experiments/six-priorities/p6-development.json` has SHA-256
+`6333336c46c343dabff66210e0c1719c21ab4acc2d11fd98ce9ba9d9d50ad48d`.
+It pins the 100 previously exposed LongMemEval questions including dates
+and b3 history rows, the 200 AMA questions and 50 steps files, and the
+140 MemoryCode tasks and 35 session files. No answers or judgments enter
+the input manifest. Separately pin adapter settings and any additional
+rendering inputs such as task context when building the runs.
+
+Use 20,000 UTF-8 bytes including citations for the main paired comparison.
+Keep recency and BM25 controls, report missing evidence and failed rows,
+and separate citation discovery from full evidence delivery. Compare
+complete eligible turn retrieval, complete explicitly requested steps and
+literal instruction parameters by suite. Report task counts and resample
+at history level. Downstream evaluation requires identical reader and judge
+conditions and context hashes. Never assign archived answers to new inputs.
+
+### Independent delivery audit, 16 December 2026
+
+Run `python -m evaluation.memory_experiments.audit_delivery delivery04`
+with a fresh local name and the pinned development manifest and D47
+`p5-all.gz` reports under `work/memory_experiments/six-priorities/`.
+The script checks both hashes, reconstructs all 185 history groups and
+440 questions and writes hashes of the selected contexts before loading
+references. Local run `delivery03` adds paired controls. All three runs
+returned identical primary totals. The synthetic checks are in
+`evaluation.memory_experiments.test_audit_delivery`. This is an
+independent analysis of existing selectors, separate from the planned
+cross-system comparison harness.
+
+| Complete evidence | 5,000 bytes | 10,000 bytes | 20,000 bytes |
+| --- | ---: | ---: | ---: |
+| LongMemEval local research selector, 96 annotated questions | 85 | 94 | 96 |
+| MemoryCode D41, 35 dialogues with four tasks each | 28 | 33 | 33 |
+| AMA named steps, 136 questions | 65 | 83 | 97 |
+| AMA additional reference steps, 66 questions | 8 | 15 | 26 |
+| AMA union of both sets, 169 questions | 51 | 72 | 93 |
+
+Four LongMemEval questions have no eligible turns. The two misses at
+10 KB were 030 and 081. D41 retained 191 of 193 literal parameters at
+10 KB and 20 KB. The other two are absent as exact literals in mentor
+text (027 and 030). Count the dialogue once for this task-independent
+measure. Presence says nothing about compliance, scope or supersession.
+
+For AMA the 16,000-byte D47 locator report stays separate. Simulate
+opening each identified pair by using its original whole public step,
+including the step label. Pack by rank, skipping blocks that do not fit.
+At 20 KB, 13 union cases could not fit even with perfect selection, 50
+more lacked a candidate, and 13 more lost a candidate during packing.
+In that order the corresponding counts for named steps were 10, 23 and 6.
+The overlap between question and reference mentions is counted once.
+Thirty-one questions have neither kind of usable reference.
+
+Raw BM25 covered 98 union sets against 93 for D47 expansion. D47 gained
+11 and lost 16, including 14 losses with missing candidates. The difference
+was −2.96 percentage points (95% paired interval −10.30 to +3.95). Using
+only the first 20 BM25 candidates dropped its score to 85, sharing seven
+losses with D47. The cap is one source of loss. It cannot explain all
+the ranking differences.
+
+### Candidate depth sensitivity
+
+The local diagnostic `depth_audit.py` in the same ignored directory
+replays the D43 search with an in-process test override of 100 candidates
+on public exports and temporary work directories only. It verifies
+pairs with the D42 batch implementation and checks that the first 20
+candidate IDs equal the archived D47 set. Keep the D47 order of those
+first 20, then append deeper D43 hits. Keep every previously packed block.
+The public CLI limits and worker deadlines are unchanged. The run saved
+the candidate lists and chosen IDs in `depth01/orders.json` before scoring.
+
+| Candidates | Union located | Union delivered | Complete named sets | Context tokens |
+| --- | ---: | ---: | ---: | ---: |
+| 20 | 109 | 93 | 97 | 900,964 |
+| 40 | 131 | 99 | 103 | 1,040,082 |
+| 60 | 140 | 102 | 105 | 1,065,662 |
+| 100 | 152 | 103 | 105 | 1,082,923 |
+| Raw BM25 without a candidate cap | — | 98 | 97 | 1,101,326 |
+
+These context-only counts cover all 200 questions with chronologically
+rendered blocks and tiktoken 0.12.0 o200k_base. The simulation excludes
+discovery, verification messages, actual tool-result wrappers and inference.
+If a reader also sees every D47 discovery report, the 20-candidate path
+would use about 1,644,886 proxy tokens before further overhead, 49.4%
+above raw BM25. Keep intermediate rankings internal where possible.
+
+At 60 candidates the union gained nine cases over 20 at an 18.3% increase
+in context tokens. Against uncapped BM25 it gained 11 and lost seven,
++2.37 points (95% paired interval −2.44 to +7.39). Intervals resample
+trajectories within domains 10,000 times using the existing fixed seed.
+These are exploratory development comparisons. The extra candidates can
+only add blocks by construction. No inference, official scoring, external
+system comparison or default change occurred. Test deeper internal lookup
+when the first pass leaves capacity. Do not infer reader accuracy gains.
+
+### D48 integration and paired development results, 16 December 2026
+
+Ran the [controlled evaluator](../evaluation/memory_experiments/controlled.md)
+on the frozen development groups above. All 440 questions received
+contexts before labels were read. Runs used only local data. The shared
+renderer charges UTF-8 bytes for citations, metadata and separators,
+preserves indentation and validates numbered sentences against their
+exact sources. Citation hits and whole-source delivery are separate.
+The label exporter now rechecks histories and questions. Imported
+downstream scores bind the question, history, retrieval settings, byte
+budget and rendered context, with one reader and judge configuration.
+
+The counts below require all annotated turns, all explicitly named steps,
+or every literal mentor rule parameter for a task. The last measure
+is a diagnostic on historical instructions. It cannot establish code
+compliance. All four tasks of a dialogue share a rule set. BM25 uses
+the task question, so its selection can vary across the four tasks.
+
+| Development set at 20,000 bytes | Oldest | Recent | BM25 | Candidate | Paired change vs BM25, 95% interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LongMemEval, 96 annotated questions | 1 | 5 | 72 | 96 local | +25.0 points [16.7, 34.4] |
+| AMA, 136 questions naming steps | 48 | 59 | 98 | 126 named first | +20.6 [14.1, 27.1] |
+| MemoryCode, 140 task contexts | 36 | 32 | 22 | 128 D41 | +75.7 [63.6, 87.1] |
+
+The three paired comparisons gained 24, 28 and 106 tasks respectively
+and lost none. Intervals use 10,000 seeded history-level bootstrap draws
+with AMA domains as strata. Development reuse and the choice of diagnostic
+limit generalization. Four LongMemEval questions lack eligible turns.
+Sixty-four AMA questions lack in-history explicit targets. D41 sees no
+user-role items in raw AMA steps. Its empty output there is inapplicable.
+
+| 20 KB candidate | Target hits | BM25 / candidate proxy tokens | Mean retrieval ms, BM25 / candidate |
+| --- | ---: | ---: | ---: |
+| LongMemEval local | 172/172 | 446,674 / 466,301 | 31.5 / 49.1 |
+| AMA named first | 438/564 | 1,108,994 / 1,113,116 | 10.1 / 11.6 |
+| MemoryCode D41 | 189/193 per 35 dialogues | 140,242 / 365,552 | 7.7 / 8.6 |
+
+Tokens are context-only o200k_base counts across every task including
+unscored questions. At 10 KB the respective candidates delivered 94,
+116 and 104 complete tasks using 237,413, 568,260 and 269,232 tokens.
+The respective BM25 counts were 61, 78 and 22. The 20 KB runs spent
+15.0 seconds in recorded control input, generation, validation, write
+and import stages combined. The separate candidate adapters took another
+4.9 seconds for LongMemEval and 2.3 seconds for AMA retrieval. These are
+single Windows measurements. Source preparation, extra serializations,
+scoring, process startup and tokenization are outside those timers.
+Final frozen comparisons occupy 72.7, 45.4 and 23.3 MB. Retaining all
+intermediate exports, controls, sensitivity runs and reports costs
+550.6 MB at 20 KB and 458.0 MB at 10 KB. These are evaluation artifacts.
+There were zero provider calls, retries, model writes or paid API costs.
+
+#### Checks that changed the interpretation
+
+- LongMemEval uses the pinned b3 turns and question date. The local
+  research ranker uses the date separately, expands lexical forms and
+  time units, and scores neighboring turns and sessions. Removing the
+  date from just the lexical query improved BM25 to 77/96 and 71/96
+  at 20 and 10 KB. The local advantage at 20 KB remained 19 questions.
+  At 10 KB it missed 030 and 081, losing 030 to BM25. Keep the larger
+  budget available. All eligible targets fit at 20 KB.
+- AMA ranks question-named steps first and fills from the same BM25
+  ranking. The diagnostic uses the same step parser, so this tests
+  packing and reference resolution. All ten remaining named sets at
+  20 KB exceed the whole-block cap, with the largest requiring 270,995
+  bytes. At 10 KB twenty sets exceed the cap. On the 66 questions with
+  additional steps mentioned in the reference, prioritization fell from
+  31 to 30 complete sets at 20 KB and from 13 to 12 at 10 KB. For the
+  union of both target types it rose from 99 to 123 of 169 at 20 KB
+  and from 67 to 98 at 10 KB. References enter scoring only. This
+  experiment uses flat histories and is independent of D47 verification.
+- MemoryCode case 031 exposed a renderer issue. Adding speaker prefixes
+  after D41 restored chronological order could evict high-priority late
+  instructions. On overflow, the audit variant reserves the first pass's
+  total speaker bytes and lets the selector choose again. The final cap
+  still applies. Short IDs use one-based session.turn coordinates.
+  The table counts each dialogue once and tokens across all 140 tasks.
+
+| D41 variant | Complete at 20 KB | Tokens | Complete at 10 KB | Tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Original renderer | 32/35 | 365,552 | 26/35 | 269,232 |
+| Compact citations | 32/35 | 342,924 | 27/35 | 263,692 |
+| Reserve metadata | 33/35 | 365,624 | 30/35 | 268,896 |
+| Both | 33/35 | 342,456 | 33/35 | 263,580 |
+
+Both changes at 10 KB retained all 191 available literal parameters,
+with 27.9% fewer proxy tokens than the original 20 KB arm. Mean selection
+time rose from 8.6 to 14.2 ms. Cases 027 and 030 lack one exact literal
+each in mentor text. The short citation and reservation experiments apply
+only to the evaluation renderer. Ordinary instructions output is unchanged.
+
+#### Reproduction and release decision
+
+Use the local pinned pilot exports and development manifest described
+above plus the speaker metadata hashes in delivery03/supplement.json
+(SHA-256 fdf817150081587ee73cdba3e5a34faffda6a9b333d214b5de32c3686f53fcb8).
+The generic exporter continues to exclude sealed directories. This audit
+uses the previously exposed 100-question b3 export by manifest hash.
+Use fresh names in the commands below. The recorded runs were controlled01
+and controlled02. The optional token step needs a local Python environment
+with tiktoken 0.12.0 and cached o200k_base data.
+
+~~~powershell
+foreach ($cap in 20000,10000) {
+    $name = "repeat-$cap"
+    python -m evaluation.memory_experiments.audit_controlled $name $cap
+    python -m evaluation.memory_experiments.audit_controlled $name sensitivity
+    python -m evaluation.memory_experiments.audit_controlled $name reserve
+    $base = "work/memory_experiments/six-priorities/$name"
+    foreach ($dir in $base,"$base/sensitivity","$base/reserve") {
+        python evaluation/memory_experiments/tokens.py "$dir/requests.gz" "$dir/tokens.jsonl"
+    }
+}
+~~~
+
+Keep the reviewed features opt-in. No new official answer scores, live
+reader tests, cross-product runs or confirmation results were obtained.
+The [earlier QA screen](memory-qa-screen.md) and [coding screen](memory-development-screen.md)
+used different contexts. Next test a bounded excerpt for oversized steps,
+protect space for dependencies and evaluate answers on frozen paired
+inputs with a newly approved inference budget. Preserve independent
+confirmation data until the reader and retrieval settings are locked.

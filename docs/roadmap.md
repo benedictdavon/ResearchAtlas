@@ -5,6 +5,7 @@ trigger actually happens, and the decision is recorded in [design-decisions.md](
 
 | Component | What it would add | Trigger to build it |
 |-----------|-------------------|---------------------|
+| **Controlled offline evaluation** | Shared evidence IDs, equal-budget contexts, and data-only cross-system comparisons | Priority 6 requires a reusable comparison that separates retrieval coverage from downstream answers |
 | **SQLite catalog** (+ FTS) | Structured queries ("all recordings between two dates with status=verified") | Knowledge files grow past what grep/markdown handle comfortably, or queries need joins/filters |
 | **MCP server** | Tool access for agents without a shell; typed queries | A shell-less client must use the atlas, or many users share it |
 | **Reconciliation engine** | Automatic conflict detection/merging on each refresh | New sessions arrive too often for agent + user review of `refresh` reports |
@@ -29,6 +30,8 @@ hasn't been tried on is in [background.md](background.md#not-yet-tested).
 
 ## Built after the first version
 
+- **Controlled offline memory evaluation** (D48): four paired context methods, separate label joins, validated imports,
+  and exact context binding for downstream scores. Trigger: priority 6 requires equal-input retrieval diagnostics.
 - **GitHub Copilot source** (D22, D23): Chat-panel op logs, Copilot agent sessions and server-side transcripts, in
   `atlaslib/sources/copilot.py`. The VS Code agent-host store (`agentSessionData/*/session.db`) is deliberately not
   read.
