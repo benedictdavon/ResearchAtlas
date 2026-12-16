@@ -11,15 +11,16 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from atlaslib import path_text
-from atlaslib.core import _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
+from atlaslib import path_text, publication
+from atlaslib.core import ProjectMatcher, _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
 from atlaslib.sources import SOURCES
 
 # Bump whenever a source's condense() can emit different text, counts, titles or path hits for an unchanged
 # transcript. Rows written by an older revision (or with no fingerprint at all) are re-parsed (D36).
 #   1: release 0.1.2 and earlier (implicit)
 #   2: T3 handoff separation (D35)
-PARSER_REVISION = 2
+#   3: normalized mentions and text-block handoffs (D39)
+PARSER_REVISION = 3
 
 
 def extract_fingerprint(cfg):
@@ -31,7 +32,9 @@ def extract_fingerprint(cfg):
     relevant = {
         "parser": PARSER_REVISION,
         "sources": cfg.get("sources", {}),
-        "project": {k: proj.get(k, []) for k in ("roots", "cwd_also", "exclude_cwd", "exclude_ids")},
+        "project": {
+            k: proj.get(k, []) for k in ("roots", "cwd_also", "exclude_cwd", "exclude_ids", "include_mentions")
+        },
         "path_roots": cfg["paths"]["roots"],
         "limits": cfg["limits"],
     }
@@ -54,6 +57,72 @@ def discover_candidates(cfg, codex_paths=None, skipped=None):
         c["size"], c["mtime"] = st.st_size, st.st_mtime
         c["key"] = (c["source"], c["id"])
     return cands, skipped.get("codex", 0)
+
+
+def assign_names(cands, prev):
+    """Keep existing unambiguous aliases and expand collisions to full IDs, including warm runs."""
+    used = {}
+    for key, rec in prev.items():
+        used.setdefault((key[0], rec["short_id"].casefold()), set()).add(key[1])
+    seen = set()
+    for c in cands:
+        if c["key"] in seen:
+            raise ValueError(f"duplicate session identity: {c['key']}")
+        seen.add(c["key"])
+        old = prev.get(c["key"], {}).get("short_id")
+        if old == c["id"]:
+            c["short"] = old
+        used.setdefault((c["source"], c["short"].casefold()), set()).add(c["id"])
+    names = set()
+    for c in cands:
+        if len(used[c["source"], c["short"].casefold()]) > 1:
+            c["short"] = c["id"]
+        name = (c["source"], c["short"].casefold())
+        if name in names or not c["short"] or any(ch in c["short"] for ch in "/\\:"):
+            raise ValueError("ambiguous or invalid session filename")
+        names.add(name)
+
+
+def unavailable(cfg, prev, cands):
+    """An absent previously used source is different from an empty reachable root (D38)."""
+    configured = cfg["sources"]
+    seen = {c["key"] for c in cands}
+    cop = configured.get("copilot") or {}
+    cop_roots = [cop.get(k) for k in ("chat_storage", "agent_state", "vscode_storage")]
+    cop_roots.extend(item.get("path") for item in cop.get("chat_dirs", []))
+    health = {}
+    for key, rec in prev.items():
+        if key in seen:
+            continue
+        source, sid = key
+        if any(sid.startswith(x) for x in cfg["project"].get("exclude_ids", [])):
+            continue
+        if under(rec.get("cwd"), cfg["project"]["exclude_cwd"]):
+            continue
+        setting = {"codex": "codex_sessions", "claude": "claude_projects"}.get(source)
+        if source == "copilot":
+            from atlaslib.sources.copilot import _guarded
+
+            raw = Path(rec["raw_path"])
+            for value in cop_roots:
+                if value and raw.is_relative_to(Path(value)):
+                    if value not in health:
+                        health[value] = _guarded(Path(value).is_dir)
+                    if not health[value] or _guarded(raw.is_file) is not False:
+                        yield key, "Copilot source unavailable or discovery incomplete"
+                    break
+        if setting and configured.get(setting):
+            root = Path(configured[setting])
+            raw = Path(rec["raw_path"])
+            if root not in health:
+                health[root] = root.is_dir()
+            if raw.is_relative_to(root) and not health[root]:
+                yield key, f"{source} source unavailable: {root}"
+            elif source == "codex" and raw.is_relative_to(root) and raw.is_file():
+                from atlaslib.sources.codex import codex_meta
+
+                if not codex_meta(raw):
+                    yield key, "previously readable Codex metadata is unavailable"
 
 
 def select_candidates(cands, cfg):
@@ -121,6 +190,8 @@ def fresh(rec, c, fingerprint=None):
     record kept after a failed parse (`stale`) never is."""
     return (
         not rec.get("stale")
+        and rec.get("short_id", c.get("short")) == c.get("short")
+        and rec.get("raw_path", str(c["path"])) == str(c["path"])
         and rec.get("raw_size") == c["size"]
         and rec.get("raw_mtime") == c["mtime"]
         and (fingerprint is None or rec.get("fingerprint") == fingerprint)
@@ -138,6 +209,12 @@ def parse_candidate(c, ctx):
     """Condense one candidate into a temp body file. Returns the parse state."""
     body = ctx["sessions_dir"] / f".{c['source']}_{c['short']}.body.tmp"
     st = SOURCES[c["source"]].condense(c, ctx, body)
+    bad = st.get("bad_records", 0) + st.get("bad_ops", 0)
+    tail = st.get("partial_tail", 0)
+    if bad or (tail and c["key"] in ctx["prev"]):
+        raise ValueError(f"{bad} malformed record(s), {tail} unfinished tail(s); retry when complete")
+    if tail:
+        print(f"warning: {c['path']}: unfinished tail, only complete records indexed", file=sys.stderr)
     st["body"] = body
     return st
 
@@ -196,7 +273,7 @@ def finalize(c, st, sel_by, ctx):
     if st["n_text"] > 0:
         out = ctx["sessions_dir"] / f"{c['source']}_{c['short']}.md"
         write_condensed(c, st, title, out, cwd, cli)
-        condensed = Path(os.path.relpath(out, ctx["home"])).as_posix()  # same index text on every host
+        condensed = Path(os.path.relpath(ctx["published"] / out.name, ctx["home"])).as_posix()
     if st["body"].exists():
         os.remove(st["body"])
     write_pathhits(c, st, ctx["pathhits_dir"])
@@ -232,31 +309,29 @@ def finalize(c, st, sel_by, ctx):
     return rec
 
 
-def remove_stale(folder, keep, pattern):
-    """Delete generated files in folder that no current record references (and leftover temps)."""
-    for f in folder.glob(pattern):
-        if f.name not in keep:
-            f.unlink()
-    for f in folder.glob(".*.tmp"):
-        f.unlink()
-
-
 def cmd_extract(cfg, args):
-    """Condense transcripts into work/<project>/sessions and index them (docs/cli.md, extract)."""
-    t0 = time.time()
+    """Publish under the CLI work lock. A failure leaves the previous complete pair intact."""
     wp = work_paths(cfg)
+    wp["work"].mkdir(parents=True, exist_ok=True)
+    with publication.staging(wp["work"]) as stage:
+        return extract_staged(cfg, args, wp, stage)
+
+
+def extract_staged(cfg, args, wp, stage):
+    t0 = time.time()
     ctx = {
         "home": cfg["home"],
-        "sessions_dir": wp["sessions_dir"],
-        "pathhits_dir": wp["pathhits_dir"],
+        "sessions_dir": stage / "sessions",
+        "published": wp["sessions_dir"],
+        "pathhits_dir": stage / "pathhits",
         "rx": path_regex(cfg["paths"]["roots"]),
-        "rx_proj": path_regex(cfg["project"]["roots"]),
+        "rx_proj": ProjectMatcher(cfg["project"]["roots"]),
         "lim": cfg["limits"],
         "fingerprint": extract_fingerprint(cfg),
     }
     fp = ctx["fingerprint"]
-    ctx["sessions_dir"].mkdir(parents=True, exist_ok=True)
-    ctx["pathhits_dir"].mkdir(parents=True, exist_ok=True)
+    wp["sessions_dir"].mkdir(parents=True, exist_ok=True)
+    wp["pathhits_dir"].mkdir(parents=True, exist_ok=True)
     unsel_path = wp["work"] / "unselected.jsonl"
     prev = (
         {(r["source"], r["id"]): r for r in read_jsonl(wp["sessions_index"])} if wp["sessions_index"].exists() else {}
@@ -264,16 +339,22 @@ def cmd_extract(cfg, args):
     cache = {(r["source"], r["id"]): r for r in read_jsonl(unsel_path)} if unsel_path.exists() else {}
     skipped = {}
     cands, guardians = discover_candidates(cfg, skipped=skipped)
+    assign_names(cands, prev)
+    ctx["prev"] = prev
     sel = select_candidates(cands, cfg)
     for mod in SOURCES.values():
         mod.prepare(cfg, ctx)
     needles = mention_needles(cfg)
     stats, parsed, unsel, errors = Counter(), {}, {}, {}
 
+    for key, reason in unavailable(cfg, prev, cands):
+        print(f"warning: {reason}", file=sys.stderr)
+        errors[key] = reason
+
     # Pass C: mention candidates (not selected by cwd or parent). Reuse what is cheap to reuse first.
     for c in cands:
         key = c["key"]
-        if key in sel or c["excluded"]:
+        if key in sel or c["excluded"] or not cfg["project"].get("include_mentions", True):
             continue
         pr = prev.get(key)
         if (
@@ -281,7 +362,7 @@ def cmd_extract(cfg, args):
             and pr
             and pr.get("selected_by") == "mention"
             and fresh(pr, c, fp)
-            and outputs_exist(pr, ctx["pathhits_dir"], ctx["home"])
+            and outputs_exist(pr, wp["pathhits_dir"], ctx["home"])
         ):
             sel[key] = "mention"
             continue
@@ -290,7 +371,7 @@ def cmd_extract(cfg, args):
             stats["unselected_cached"] += 1
             unsel[key] = cr
             continue
-        if not raw_mentions(c["path"], needles):
+        if not pr and not raw_mentions(c["path"], needles):
             stats["prefilter_skip"] += 1
             continue
         try:
@@ -325,7 +406,7 @@ def cmd_extract(cfg, args):
             and not args.force
             and pr
             and fresh(pr, c, fp)
-            and outputs_exist(pr, ctx["pathhits_dir"], ctx["home"])
+            and outputs_exist(pr, wp["pathhits_dir"], ctx["home"])
         ):
             rec = dict(pr)
             rec["selected_by"] = sb
@@ -336,6 +417,9 @@ def cmd_extract(cfg, args):
                 rec = finalize(c, st, sb, ctx)
             except Exception as e:
                 print(f"warning: {c['path']}: {e}", file=sys.stderr)
+                stem = f"{c['source']}_{c['short']}"
+                (ctx["sessions_dir"] / (stem + ".md")).unlink(missing_ok=True)
+                (ctx["pathhits_dir"] / (stem + ".json")).unlink(missing_ok=True)
                 errors[c["key"]] = f"{type(e).__name__}: {e}"
                 continue
             n_parsed += 1
@@ -349,18 +433,15 @@ def cmd_extract(cfg, args):
     kept = 0
     for key, err in sorted(errors.items()):
         pr = prev.get(key)
-        if pr and outputs_exist(pr, ctx["pathhits_dir"], ctx["home"]):
+        if pr and outputs_exist(pr, wp["pathhits_dir"], ctx["home"]):
             rows.append({**pr, "stale": True, "error": err[:300]})
             kept += 1
 
-    # Index, cache of unselected sessions, cleanup of stale outputs.
+    # Publish the index, changed pairs and removals in one recoverable operation.
     rows.sort(key=lambda r: (r["start"] or "", r["source"], r["id"]))
-    write_jsonl(wp["sessions_index"], rows)
-    write_jsonl(unsel_path, sorted(unsel.values(), key=lambda r: (r["source"], r["id"])))
-    keep_md = {Path(r["condensed_path"]).name for r in rows if r["condensed_path"]}
-    keep_json = {f"{r['source']}_{r['short_id']}.json" for r in rows}
-    remove_stale(ctx["sessions_dir"], keep_md, "*.md")
-    remove_stale(ctx["pathhits_dir"], keep_json, "*.json")
+    write_jsonl(stage / "sessions.jsonl", rows)
+    write_jsonl(stage / "unselected.jsonl", sorted(unsel.values(), key=lambda r: (r["source"], r["id"])))
+    publication.publish(wp["work"], stage, rows, rows != list(prev.values()))
 
     # Summary.
     counts = Counter(c["source"] for c in cands)
@@ -389,7 +470,7 @@ def cmd_extract(cfg, args):
     print(f"raw {raw_mb:.1f} MB (selected) vs condensed {cond_mb:.2f} MB in {len(cond)} files")
     all_paths = set()
     for r in rows:
-        with open(ctx["pathhits_dir"] / f"{r['source']}_{r['short_id']}.json", encoding="utf-8") as fh:
+        with open(wp["pathhits_dir"] / f"{r['source']}_{r['short_id']}.json", encoding="utf-8") as fh:
             all_paths.update(json.load(fh)["hits"])
     print(f"pathhits: {len(rows)} files, {len(all_paths)} unique paths")
     print(f"wall {time.time() - t0:.1f} s")

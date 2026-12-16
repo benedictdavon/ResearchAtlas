@@ -83,6 +83,28 @@ def claude_user_record(st, rec, subagent, lim):
     c = msg.get("content")
     origin = (rec.get("origin") or {}).get("kind")
     ts = parse_ts(rec.get("timestamp"))
+    if rec.get("isMeta"):
+        if origin == "human":
+            handoff.note(st, "ambiguous", "human origin on a meta record")
+        return
+    if isinstance(c, list):
+        # D39. Never flatten tool output, external app context or attachment payloads into a request.
+        texts = [
+            b["text"]
+            for b in c
+            if isinstance(b, dict)
+            and b.get("type") == "text"
+            and isinstance(b.get("text"), str)
+            and b["text"].strip()
+            and not b["text"].lstrip().startswith(("<external_", *CLAUDE_DROP_PREFIXES))
+        ]
+        if texts:
+            if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+                handoff.note(st, "ambiguous", "mixed tool result and text blocks")
+            elif any(handoff.classify_text(t).outcome != handoff.ORDINARY for t in texts[1:]):
+                handoff.note(st, "ambiguous", "unexpected handoff after another text block")
+            else:
+                claude_user_record(st, {**rec, "message": {**msg, "content": "\n".join(texts)}}, subagent, lim)
     if isinstance(c, str):
         h = handoff.classify_text(c)
         if h.outcome != handoff.ORDINARY:
@@ -156,7 +178,7 @@ def claude_condense(path, subagent, rx, rx_proj, lim, body_path):
     buf = []
     buf_id = None
     try:
-        for n, rec in walk_jsonl(path):
+        for n, rec in walk_jsonl(path, st):
             if st["cwd"] is None and rec.get("cwd"):
                 st["cwd"] = rec["cwd"]
             if st["cli"] is None and rec.get("version"):

@@ -846,7 +846,7 @@ def events_condense(path, rx, rx_proj, lim, body_path):
     st = new_state(rx, rx_proj, body_path, lim)
     st.update(turn=[], tools={}, reports=set(), reported=set(), sub_last={})
     try:
-        for _, rec in walk_jsonl(path):
+        for _, rec in walk_jsonl(path, st):
             if not isinstance(rec, dict):
                 continue
             ts = parse_ts(rec.get("timestamp"))

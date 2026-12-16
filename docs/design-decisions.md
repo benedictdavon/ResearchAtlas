@@ -390,6 +390,37 @@ the original project.
   A Windows atlas built before D37 re-baselines its review digests once (CRLF became LF); before D37 `refresh` could
   not run on Windows, so such atlases are unlikely.
 
+## D38. Publish session evidence together
+
+Stage changed transcripts, path hits and index files in the generated work directory. Record planned replacements
+and move prior files to backups before installing changes. Removing the journal commits the publication. A failed
+install rolls back. If the process dies, the next writer rolls back before proceeding and readers refuse a pending
+journal. A local OS lock serializes cooperating writers and protects CLI readers. This preserves legacy filenames
+and avoids copying every unchanged transcript. Exact tool lookup and combined retrieval acquire the lock inside
+their bounded worker. The outer retrieval worker protects nested tool scans to avoid taking the Windows lock twice.
+The derived path list stays hidden after changes until rebuilt.
+An unavailable previously indexed provider root keeps its prior outputs stale. An explicit source removal or
+deletion under a healthy source retires its outputs. Colliding short IDs expand to full identities.
+
+This protocol covers cooperating local processes and process interruption. It makes no power-loss, mixed-version
+writer or cross-machine locking guarantee. Keep work directories local and separate per environment. Never run
+older writers against the same work directory during migration.
+
+## D39. Check project membership and prompt origin before selection
+
+Regexes find possible mentions. Compare normalized paths to configured project roots before promoting a session.
+For sensitive projects disable mention selection and restrict additional working directories. Treat a human text
+array as a single prompt after removing external context. Keep provenance when displaying an unattributed lead.
+Bump the parser revision to invalidate stale positive and negative caches.
+
+## D40. Keep continuity checks short and verify small artifacts on request
+
+An explicitly expanded knowledge section avoids duplicate snippets and a second file read by the agent.
+A brief state report omits information already read in the shared pages. Both are opt-in. Check revision validity,
+closure consistency and conflicting fields. Running and waiting are previous observations. Require fresh runner
+evidence before action. Optional digest pins use a time-limited helper and a 1 MiB file limit. A changed digest
+calls for investigation and never authorizes a retry or a change of scope.
+
 ## D41. Offer ordered coding guidance as an explicit read
 
 Use the existing project index and condensed user sections. Rank concrete coding conventions

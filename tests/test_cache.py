@@ -18,7 +18,16 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_atlas import OTHER_CWD, ROOT_DP, TS2, TempAtlasCase, cl_tool_result, cl_user, dump_jsonl, make_config  # noqa: E402
+from test_atlas import (  # noqa: E402
+    OTHER_CWD,
+    ROOT_DP,
+    TS2,
+    TempAtlasCase,
+    cl_tool_result,
+    cl_user,
+    dump_jsonl,
+    make_config,
+)
 from test_handoff import NEW, OLD, t3_inline  # noqa: E402
 
 from atlaslib import extract  # noqa: E402

@@ -126,6 +126,10 @@ def cmd_mark_reviewed(cfg, args):
         if len(keys) != 1:
             errors.append(f"{term}: {'no indexed session' if not keys else 'ambiguous: ' + ', '.join(sorted(keys))}")
             continue
+        rec = index[keys[0]]
+        if rec.get("stale") or (rec.get("condensed_path") and not Path(condensed_file(rec, cfg["home"])).is_file()):
+            errors.append(f"{term}: stale or unavailable evidence; refresh successfully before review")
+            continue
         chosen[keys[0]] = term
     reported_sha = {}
     if report is not None:

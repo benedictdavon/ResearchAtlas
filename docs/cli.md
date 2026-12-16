@@ -222,6 +222,19 @@ Usually the uploader runs it over SSH; see [refresh-guide.md](refresh-guide.md),
   caching stays effective, and older logs not in the archive are retained.
 - `--extract` then runs `extract`. It doesn't verify paths or touch the knowledge base or the ledger.
 
+## Reliability and compact reading options (D38–D40)
+
+- `find --open WORDS` expands the top matching knowledge section in place of its snippets. It prints up to
+  2,000 characters and marks truncation. Other results remain visible. Incompatible with `--current`.
+- `state --brief` keeps revision, warnings and liveness notes. Combine with `--check` for nonzero status on
+  warnings and `--verify-evidence` for optional [digest checks](working-memory.md#compact-continuation-d40).
+- A busy work directory or pending publication can return 1. Retry after the writer exits. Use `refresh` to
+  recover interrupted publication. Stale sessions are unavailable to search and review. Changed extraction
+  hides the previous path list until `paths` or `refresh` succeeds. Empty, successfully indexed sources produce
+  an empty path list. A configured root that previously supplied sessions and is now unavailable makes refresh
+  incomplete. Restore access and retry. Keep `.atlas.lock`, `.publishing`, `.paths-dirty`, `.publish-new` and
+  `.publish-old` reserved for the application. Work directories contain generated files only.
+
 ## `facts` (D46)
 
 ```text

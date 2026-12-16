@@ -33,6 +33,7 @@ from atlaslib.find import cmd_find
 from atlaslib.instructions import cmd_instructions
 from atlaslib.observations import MAX_SEARCH_LIMIT, cmd_observations
 from atlaslib.paths import cmd_paths
+from atlaslib.publication import access
 from atlaslib.refresh import cmd_refresh
 from atlaslib.retrieval import DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET, cmd_retrieve
 from atlaslib.review import cmd_mark_reviewed
@@ -254,12 +255,19 @@ def main(argv=None):
         help="experimental: show only decisions explicitly labelled Current in knowledge/*.md; conflicts and "
         "matches that rely on historical lines are reported separately (docs/cli.md, find --current; D34)",
     )
+    p.add_argument(
+        "--open", action="store_true", help="expand the first matching knowledge section (up to 2000 characters)"
+    )
     p.set_defaults(func=cmd_find)
 
     p = sub.add_parser(
         "state", help="check CURRENT_STATE.md and handovers/ in knowledge/ and print warnings; read-only (D33)"
     )
     p.add_argument("--check", action="store_true", help="exit 1 when there are warnings")
+    p.add_argument(
+        "--brief", action="store_true", help="print only revision, warnings and liveness notes after reading the pages"
+    )
+    p.add_argument("--verify-evidence", action="store_true", help="check pinned small artifacts under project roots")
     p.set_defaults(func=cmd_state)
 
     args = ap.parse_args(argv)
@@ -270,4 +278,11 @@ def main(argv=None):
     except ConfigError as exc:
         print(f"researchatlas: {exc}", file=sys.stderr)
         return 2
-    return args.func(cfg, args) or 0
+    try:
+        if args.cmd in {"extract", "paths", "refresh", "mark-reviewed", "find", "instructions", "observations"}:
+            with access(cfg["project"]["work_dir"], write=args.cmd not in {"find", "instructions"}):
+                return args.func(cfg, args) or 0
+        return args.func(cfg, args) or 0
+    except (OSError, ValueError) as exc:
+        print(f"INCOMPLETE {args.cmd}: {exc}", file=sys.stderr)
+        return 1

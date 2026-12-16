@@ -11,6 +11,8 @@ is built only from a task id that matched TASK_ID_RE.
 import re
 import sys
 
+from atlaslib.evidence import verify_pin
+
 TASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 STATUSES = ("planned", "running", "waiting", "blocked", "failed", "cancelled", "verified")
 TERMINAL = frozenset(("failed", "cancelled", "verified"))
@@ -27,7 +29,7 @@ HANDOVER_REQUIRED = (
     "Acceptance",
 )
 BUDGET_CHARS = 8000  # INDEX.md + CURRENT_STATE.md; roughly 2,000 tokens (docs/working-memory.md)
-FIELD_RE = re.compile(r"^([A-Z][A-Za-z ]{0,40}?):(.*)$")  # value stripped by the caller: linear on long lines
+FIELD_RE = re.compile(r"^([A-Z][A-Za-z0-9 ]{0,40}?):(.*)$")  # value stripped by the caller: linear on long lines
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot):[^\]\s]+[^\]]*\]")
 OWNER_RE = re.compile(r"\bowner\s+([^,\s]+)")
@@ -72,9 +74,12 @@ def check_state(kdir, project=None):
         return None, issues
     rows = parse_fields(state_text)
     fields = {}
+    pins = []
     active, closed = [], []
     for n, key, value in rows:
-        if key == "Active task":
+        if key == "Evidence SHA256":
+            pins.append((f"CURRENT_STATE.md:{n}", value))
+        elif key == "Active task":
             tid = value.split(",", 1)[0].strip()
             owner = OWNER_RE.search(value)
             active.append({"id": tid, "owner": owner.group(1) if owner else None, "line": n})
@@ -82,6 +87,8 @@ def check_state(kdir, project=None):
             parts = value.split(",", 1)[0].split()
             closed.append({"id": parts[0] if parts else "", "status": parts[1] if len(parts) > 1 else None, "line": n})
         else:
+            if key in fields and fields[key] != value:
+                warnings.append(("duplicate-field", f"CURRENT_STATE.md:{n}", f"conflicting {key} values"))
             fields.setdefault(key, value)
     loc = "CURRENT_STATE.md"
     for key in STATE_REQUIRED:
@@ -91,6 +98,8 @@ def check_state(kdir, project=None):
     if fields.get("Revision"):
         try:
             revision = int(fields["Revision"])
+            if revision < 0:
+                warnings.append(("bad-field", loc, "Revision must be non-negative"))
         except ValueError:
             warnings.append(("bad-field", loc, f"Revision is not an integer: {fields['Revision']!r}"))
     if project and fields.get("Project") and fields["Project"] != project:
@@ -126,7 +135,13 @@ def check_state(kdir, project=None):
             warnings.append(("bad-id", where, f"handover file name {path.name!r} is not a valid task id"))
             continue
         hf = {}
-        for _, key, value in parse_fields(_read(path) or ""):
+        for n, key, value in parse_fields(_read(path) or ""):
+            if key == "Evidence SHA256":
+                if tid in active_ids:
+                    pins.append((f"{where}:{n}", value))
+                continue
+            if key in hf and hf[key] != value:
+                warnings.append(("duplicate-field", where, f"conflicting {key} values"))
             hf.setdefault(key, value)
         for key in HANDOVER_REQUIRED:
             if not hf.get(key):
@@ -142,11 +157,15 @@ def check_state(kdir, project=None):
                     f"handover is for {hf['Project']!r}, the state is for {fields['Project']!r}",
                 )
             )
+        try:
+            read = int(hf.get("State revision read", ""))
+        except ValueError:
+            read = None
+        if read is None or read < 0:
+            warnings.append(("bad-field", where, "State revision read must be a non-negative integer"))
+        elif revision is not None and read > revision:
+            warnings.append(("future-read", where, f"revision {read} exceeds shared state revision {revision}"))
         if tid in active_ids:
-            try:
-                read = int(hf.get("State revision read", ""))
-            except ValueError:
-                read = None
             if revision is not None and read is not None and read < revision:
                 warnings.append(
                     (
@@ -163,6 +182,9 @@ def check_state(kdir, project=None):
                     ("finished-but-active", where, f"status {status}, but the state still lists {tid} as active")
                 )
         elif tid in closed_ids:
+            declared = next(t["status"] for t in closed if t["id"] == tid)
+            if declared and status in TERMINAL and declared.lower() != status:
+                warnings.append(("closure-mismatch", where, f"shared state says {declared}, handover says {status}"))
             if status and status not in TERMINAL:
                 warnings.append(("open-but-closed", where, f"status {status}, but the state lists {tid} as closed"))
         elif status not in TERMINAL:
@@ -178,7 +200,7 @@ def check_state(kdir, project=None):
                 (
                     "last-observation",
                     where,
-                    f"{tid} was {status} at {hf.get('Last checked UTC') or 'unknown time'} "
+                    f"Current status unknown. {tid} was {status} at {hf.get('Last checked UTC') or 'unknown time'} "
                     f"(job: {hf.get('Job identity') or 'unknown'}); "
                     "verify liveness before any retry, launch or cleanup",
                 )
@@ -196,7 +218,15 @@ def check_state(kdir, project=None):
                 f"{size} characters; keep startup reading under {BUDGET_CHARS}",
             )
         )
-    summary = {"fields": fields, "active": active, "closed": closed, "tasks": tasks, "size": size, "revision": revision}
+    summary = {
+        "pins": pins,
+        "fields": fields,
+        "active": active,
+        "closed": closed,
+        "tasks": tasks,
+        "size": size,
+        "revision": revision,
+    }
     return summary, issues
 
 
@@ -210,24 +240,37 @@ def cmd_state(cfg, args):
             "docs/working-memory.md."
         )
         return 0
+    if getattr(args, "verify_evidence", False):
+        pins = summary["pins"]
+        print(f"artifact pins: {len(pins)}")
+        for where, value in pins:
+            result = verify_pin(value, cfg["project"]["roots"], cfg["paths"]["verify_timeout_s"])
+            if result != "matches":
+                issues["warnings"].append(
+                    ("artifact-" + result, where, "recheck the original evidence before using it")
+                )
     f = summary["fields"]
-    print(
-        f"state: {kdir / 'CURRENT_STATE.md'}  revision {f.get('Revision', '?')}  updated {f.get('Updated UTC', '?')}  "
-        f"project {f.get('Project', '?')}"
-    )
-    for key in ("Base", "Objective", "Blocked", "Next safe action"):
-        if f.get(key):
-            print(f"{key.lower()}: {f[key]}")
-    by_id = {t["id"]: t for t in summary["tasks"]}
-    print(f"active tasks: {len(summary['active'])}")
-    for t in summary["active"]:
-        h = by_id.get(t["id"], {})
+    if getattr(args, "brief", False):
+        print(f"state {f.get('Project', '?')} revision {f.get('Revision', '?')}")
+    else:
         print(
-            f"  {t['id']}  owner {t['owner'] or '?'}  status {h.get('status') or '?'}  "
-            f"checked {h.get('checked') or '?'}  handovers/{t['id']}.md"
+            f"state: {kdir / 'CURRENT_STATE.md'}  revision {f.get('Revision', '?')}  "
+            f"updated {f.get('Updated UTC', '?')}  "
+            f"project {f.get('Project', '?')}"
         )
-    print(f"closed tasks: {len(summary['closed'])}")
-    print(f"startup size: INDEX.md + CURRENT_STATE.md = {summary['size']} characters (budget {BUDGET_CHARS})")
+        for key in ("Base", "Objective", "Blocked", "Next safe action"):
+            if f.get(key):
+                print(f"{key.lower()}: {f[key]}")
+        by_id = {t["id"]: t for t in summary["tasks"]}
+        print(f"active tasks: {len(summary['active'])}")
+        for t in summary["active"]:
+            h = by_id.get(t["id"], {})
+            print(
+                f"  {t['id']}  owner {t['owner'] or '?'}  status {h.get('status') or '?'}  "
+                f"checked {h.get('checked') or '?'}  handovers/{t['id']}.md"
+            )
+        print(f"closed tasks: {len(summary['closed'])}")
+        print(f"startup size: INDEX.md + CURRENT_STATE.md = {summary['size']} characters (budget {BUDGET_CHARS})")
     print(f"warnings: {len(issues['warnings'])}")
     for code, where, message in issues["warnings"]:
         print(f"  {code}  {where}  {message}")

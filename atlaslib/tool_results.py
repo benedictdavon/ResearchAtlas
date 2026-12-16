@@ -16,6 +16,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from atlaslib import publication
 from atlaslib.core import under, work_paths
 
 DEFAULT_OUTPUT_BUDGET = 16_000
@@ -83,6 +84,8 @@ def _reject_constant(value):
 def _read_index(path):
     """Read the generated index strictly; a partial index cannot prove the search set is complete."""
     try:
+        if (path.parent / ".publishing").exists():
+            raise ToolResultError("interrupted publication; run extract to recover")
         before = path.lstat()
         if _is_redirect(before) or not stat.S_ISREG(before.st_mode):
             raise ToolResultError("session index is redirected or is not a regular file")
@@ -924,10 +927,13 @@ def _worker_main():
             if len(rendered.encode("utf-8")) > MAX_OUTPUT_BUDGET:
                 raise ToolResultError("tool-result verification report exceeds its bounded output limit")
         else:
-            report = _retrieve_tool_result_impl(cfg, call_id)
+            # D47 already holds the work lock for nested batch verification.
+            # Keep standalone lookup locking inside the killable child.
+            with publication.access(cfg["project"]["work_dir"], write=False):
+                report = _retrieve_tool_result_impl(cfg, call_id)
             rendered = format_tool_result(report, MAX_OUTPUT_BUDGET)
         status = 0
-    except ToolResultError as exc:
+    except (ToolResultError, publication.PublicationUnavailable) as exc:
         rendered = json.dumps({"error": str(exc)}, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
         status = 1
     except Exception:

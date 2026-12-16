@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from atlaslib import temporal
+from atlaslib import publication, temporal
 from atlaslib.core import _iso, path_regex, work_paths
 from atlaslib.find import BM25, md_sections, query_tokens, snippet, tokens
 from atlaslib.instructions import indexed_user_sections
@@ -1165,6 +1165,39 @@ def _worker_cfg(cfg):
         raise RetrievalError("retrieval requires a valid atlas home and project configuration") from None
 
 
+def _dispatch_worker(cfg, request):
+    operation = request.get("operation")
+    if operation == "retrieve":
+        report = _retrieve_impl(
+            cfg,
+            request.get("query"),
+            strategies=request.get("strategies"),
+            budget=request.get("budget", DEFAULT_BUDGET),
+            as_of=request.get("as_of"),
+            known_at=request.get("known_at"),
+            task=request.get("task"),
+            branch=request.get("branch"),
+        )
+    elif operation == "compare":
+        report = _compare_impl(
+            cfg,
+            request.get("query"),
+            strategies=request.get("strategies", ("knowledge", "sessions")),
+            budget=request.get("budget", DEFAULT_BUDGET),
+            as_of=request.get("as_of"),
+            known_at=request.get("known_at"),
+            task=request.get("task"),
+            branch=request.get("branch"),
+        )
+    elif operation == "verify":
+        report = _verify_citation_impl(
+            cfg, request.get("citation"), allow_tool_scan=request.get("allow_tool_scan", True)
+        )
+    else:
+        raise RetrievalError("unsupported retrieval worker operation")
+    return report
+
+
 def _worker_main():
     try:
         raw = sys.stdin.buffer.read(MAX_WORKER_REQUEST_BYTES + 1)
@@ -1177,35 +1210,10 @@ def _worker_main():
         cfg["home"] = Path(cfg["home"])
         cfg["project"]["work_dir"] = Path(cfg["project"]["work_dir"])
         cfg["project"]["knowledge_dir"] = Path(cfg["project"]["knowledge_dir"])
-        operation = request.get("operation")
-        if operation == "retrieve":
-            report = _retrieve_impl(
-                cfg,
-                request.get("query"),
-                strategies=request.get("strategies"),
-                budget=request.get("budget", DEFAULT_BUDGET),
-                as_of=request.get("as_of"),
-                known_at=request.get("known_at"),
-                task=request.get("task"),
-                branch=request.get("branch"),
-            )
-        elif operation == "compare":
-            report = _compare_impl(
-                cfg,
-                request.get("query"),
-                strategies=request.get("strategies", ("knowledge", "sessions")),
-                budget=request.get("budget", DEFAULT_BUDGET),
-                as_of=request.get("as_of"),
-                known_at=request.get("known_at"),
-                task=request.get("task"),
-                branch=request.get("branch"),
-            )
-        elif operation == "verify":
-            report = _verify_citation_impl(
-                cfg, request.get("citation"), allow_tool_scan=request.get("allow_tool_scan", True)
-            )
-        else:
-            raise RetrievalError("unsupported retrieval worker operation")
+        # D38 guards the complete read, including any nested D43 and D42
+        # requests. Acquire inside the bounded worker so the timeout covers it.
+        with publication.access(cfg["project"]["work_dir"], write=False):
+            report = _dispatch_worker(cfg, request)
         rendered = _json_line(report)
         if len(rendered.encode("utf-8")) > MAX_WORKER_OUTPUT_BYTES:
             raise RetrievalError("retrieval worker output exceeds its bounded size")
@@ -1213,7 +1221,9 @@ def _worker_main():
     except Exception as exc:
         message = (
             str(exc)
-            if isinstance(exc, (RetrievalError, ToolResultError, temporal.TemporalError))
+            if isinstance(
+                exc, (RetrievalError, ToolResultError, temporal.TemporalError, publication.PublicationUnavailable)
+            )
             else ("retrieval worker failed safely")
         )
         rendered = json.dumps({"error": message}, ensure_ascii=True, sort_keys=True, separators=(",", ":"))

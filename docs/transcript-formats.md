@@ -151,9 +151,11 @@ Determined from `session_meta.payload`:
 
 (Code references: "Claude what to keep".)
 
-- **User text:** `type=user`, `message.content` is a string and `origin.kind == "human"`. `isMeta` is **not** a
-  usable filter. In subagent files, the first user record with string content, no origin and no `isMeta` is the
-  task, labelled `TASK (from parent)`; later meta records there are harness text and are dropped.
+- **User text (D39).** Accept human-origin strings and ordered text blocks. Ignore attachments, external app blocks,
+  and command scaffolding. Tool results can supply path hits but never instructions. Mixed tool result and prompt
+  blocks, a handoff after another text block, or conflicting human and meta flags produce an ambiguity diagnostic.
+  A non-meta subagent's first origin-less task can be labelled `TASK (from parent)`. An origin-less root handoff
+  remains an unverified lead, including its search snippet. Provider storage can vary across versions.
 - **Dropped user records:** any other origin (e.g. `task-notification`, `peer`: hand-backs whose content the subagent
   file already holds), and human text starting with `[Image: `, `Base directory for this skill:`,
   `<local-command-caveat>`, `<command-name>`, `<local-command-stdout>`.
@@ -410,6 +412,15 @@ Observations from building the D28 benchmark:
 - **Token accounting:** Claude's final `result` record has `modelUsage` covering all models incl. subagents, with
   `costUSD`. Codex: per rollout file (parent and subagents), the last `token_count.total_token_usage`; Codex reports
   no cost, and list-price estimates can differ substantially from actual billing.
+
+## Extraction safeguards (D38–D39)
+
+Mention selection checks normalized path components after decoding file URIs. A sibling reached through
+`..` does not qualify. A valid mention still selects a whole session unless disabled. A first import may
+read the completed prefix of an unfinished last line with a warning. A malformed complete record or an
+unfinished replacement of an indexed session fails extraction for that candidate and keeps the last good
+evidence stale. Re-run after the writer finishes or the source recovers. Short filename prefixes expand
+to full IDs on collision. Use the full provider and ID for durable review identity.
 
 ## Historical coding guidance (D41)
 

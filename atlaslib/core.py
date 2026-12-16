@@ -44,6 +44,8 @@ def _expand_paths(cfg):
         cop["chat_dirs"] = [{k: _expand(v) for k, v in d.items()} for d in cop.get("chat_dirs") or []]
         cop["workspace_cwd"] = {k: _expand(v) for k, v in (cop.get("workspace_cwd") or {}).items()}
     proj = cfg["project"]
+    if not isinstance(proj.get("include_mentions", True), bool):
+        raise ConfigError("project.include_mentions must be true or false")
     for key in ("roots", "cwd_also", "exclude_cwd"):
         if key in proj:
             proj[key] = [_expand(v) for v in proj[key]]
@@ -118,16 +120,20 @@ def write_jsonl(path, rows):
     os.replace(tmp, path)
 
 
-def walk_jsonl(path):
+def walk_jsonl(path, state=None):
     """Yield (line_no, record) for each parseable line; skip malformed or partial lines."""
     with open(path, encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh, 1):
+            complete = line.endswith("\n")
             line = line.strip()
             if not line:
                 continue
             try:
                 yield n, json.loads(line)
             except json.JSONDecodeError:
+                if state is not None:
+                    key = "bad_records" if complete else "partial_tail"
+                    state[key] = state.get(key, 0) + 1
                 continue
 
 
@@ -349,6 +355,24 @@ def under(path, prefixes):
     """True if path equals or lies under one of the prefixes, by flavor-aware comparison keys on component
     boundaries (D37). Relative or malformed paths are never under anything; POSIX keeps exact-case comparison."""
     return bool(path) and path_text.under(path, prefixes)
+
+
+class ProjectMatcher:
+    """A lexical root prefix alone cannot select an entire transcript (D39)."""
+
+    def __init__(self, roots):
+        self.roots = roots
+        self.pattern = path_regex(roots)
+
+    def search(self, text):
+        # Decode file URIs once. A raw prefix in an encoded ../ path must not count.
+        if "file://" in text:
+            if any(
+                under(path_text.from_uri(m.group().rstrip(".,;:)'\"")), self.roots) for m in FILE_URI_RE.finditer(text)
+            ):
+                return True
+            text = FILE_URI_RE.sub(" ", text)
+        return any(under(m.group(0), self.roots) for m in self.pattern.finditer(text))
 
 
 def new_state(rx, rx_proj, body_path, lim):

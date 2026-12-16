@@ -25,6 +25,8 @@ workspace_cwd = {}
 name = "demo_project"
 work_dir = "work/demo_project"                      # relative to the atlas home; generated
 knowledge_dir = "projects/demo_project/knowledge"   # relative to the atlas home; the curated knowledge base
+# Set false to disable selection by text mentions (use narrower cwd_also roots for strict scope).
+include_mentions = true
 # A session is selected if its cwd is under one of these roots, or if its text mentions one of them ...
 roots = [
   "~/research/demo_project",

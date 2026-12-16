@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Project memory reliability
+- Recover staged session updates after interruption, exclude stale evidence from review and search,
+  preserve unavailable sources, and disambiguate session IDs.
+- Validate normalized mentions, Claude text blocks, task revisions and conflicting closure outcomes.
+- Add optional strict selection, expanded section reading, brief state checks and small artifact digest pins.
+- Add a paired synthetic accuracy and token comparison and strengthen negative scoring checks.
+
 ### Added
 - Add the offline controlled evaluation harness (D48): label-blind chronological, recency, BM25 and D41 contexts,
   data-only external imports, evidence coverage diagnostics, and downstream score binding to exact context/settings.

@@ -256,7 +256,9 @@ def build_contexts(case, research, homes, prior, timings, reader="snippets"):
 
     def run(name, src, cfg, *argv):
         if name not in calls:
-            text, sec, _ = cli(src, cfg, *argv)
+            text, sec, rc = cli(src, cfg, *argv)
+            if rc:
+                raise RuntimeError(f"{name} exited {rc}: {text[-300:]}")
             calls[name] = (text, sec)
         return calls[name]
 
@@ -308,6 +310,22 @@ def has(text, token):
     return re.search(r"(?<![\w.])" + re.escape(token) + r"(?![\w])", text, re.I) is not None
 
 
+DENIAL = re.compile(
+    r"\b(?:not (?:the )?current|no longer|rejected|superseded|do not use|never follow|ignore|invalid)\b", re.I
+)
+
+
+def cited(case, lines, token):
+    """Require a real fixture target and a reference in evidence, not an isolated filename."""
+    if token.startswith(("claude_", "codex_", "copilot_")):
+        return any(f"{s.provider}_{s.sid}".startswith(token) for s in case.sessions) and any(
+            token + ".md:" in line and not DENIAL.search(line) for line in lines
+        )
+    return f"{case.project}/{token}" in case.files and any(
+        f"[file:{token}]" in line and not DENIAL.search(line) for line in lines
+    )
+
+
 def current_marked(lines):
     """Indices of lines that present something as current: the line says "current", or it continues a line that
     announced a current entry (`[current; ...]`, `current entry ...`)."""
@@ -315,7 +333,12 @@ def current_marked(lines):
     for i, line in enumerate(lines):
         if not line.strip():
             continue
-        if re.search(r"\bcurrent\b", line, re.I) or re.search(r"\[current;|current entry", prev, re.I):
+        # Only a declaration or the payload of a CLI announcement carries authority.
+        if (
+            re.search(r"(?:^|\s)(?:\*\*)?current(?:\*\*)?:", line, re.I)
+            or re.search(r"\[current;|^\s*current entry ", line, re.I)
+            or re.search(r"\[current;|^\s*current entry ", prev, re.I)
+        ) and not DENIAL.search(line):
             marked.add(i)
         prev = line
     return marked
@@ -347,7 +370,7 @@ def score(case, blocks):
     facts = key.get("facts", [])
     row["fact_recall"] = sum(has(ctx, f) for f in facts) / len(facts) if facts else None
     cites = key.get("citations", [])
-    row["citation_coverage"] = sum(c.lower() in ctx.lower() for c in cites) / len(cites) if cites else None
+    row["citation_coverage"] = sum(cited(case, lines, c) for c in cites) / len(cites) if cites else None
     stale = [i for i in marked for s in key.get("superseded", []) if has(lines[i], s) and not NEGATION.search(lines[i])]
     row["stale_as_current"] = len(stale)
     row["superseded_exposed"] = any(has(ctx, s) for s in key.get("superseded", []))
@@ -361,7 +384,13 @@ def score(case, blocks):
         elif check == "current":
             ok = any(has(lines[i], key["current"]) for i in marked) and not stale
         elif check == "correction":
-            ok = has(ctx, key["correction"])
+            ok = any(
+                has(line, key["correction"])
+                and not DENIAL.search(line)
+                and "UNVERIFIED LEAD" not in line
+                and re.search(r"\b(?:correction|now use|use instead|corrected)\b", line, re.I)
+                for line in lines
+            )
         elif check == "duplicates":
             row["duplicate_evidence"] = max(0, session_files(blocks, key["duplicate"]) - 1)
             ok = row["duplicate_evidence"] == 0 and has(ctx, key["duplicate"])
@@ -429,6 +458,10 @@ def run_case(case, prior, keep=None, reader="snippets"):
             cold = cli(src, cfg, "extract")
             warm = cli(src, cfg, "extract")
             paths = cli(src, cfg, "paths")
+            # Legacy releases return 1 on a genuinely empty index (no path hits).
+            empty = (cfg.parent / "work/sessions.jsonl").stat().st_size == 0 if not cold[2] and not warm[2] else False
+            if cold[2] or warm[2] or (paths[2] and not (empty and paths[2] == 1 and "no pathhits" in paths[0])):
+                raise RuntimeError(f"{label}: failed setup {cold[2]}, {warm[2]}, {paths[2]}")
             perf[label] = {
                 "extract_cold_s": cold[1],
                 "extract_warm_s": warm[1],

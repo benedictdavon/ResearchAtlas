@@ -335,7 +335,7 @@ def codex_condense(path, kind, parent_path, first_meta, rx, rx_proj, lim, body_p
     if kind == "fork" and start_ord is None:
         parent_hashes = payload_hashes(parent_path) if parent_path else set()
     try:
-        for _, rec in walk_jsonl(path):
+        for _, rec in walk_jsonl(path, st):
             if start_ord is not None and isinstance(rec.get("ordinal"), int) and rec["ordinal"] < start_ord:
                 continue
             pl = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}

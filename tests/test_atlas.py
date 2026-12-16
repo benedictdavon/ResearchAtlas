@@ -542,7 +542,7 @@ class CodexClassTests(unittest.TestCase):
 
 
 class ClaudeUserTextTests(TempAtlasCase):
-    def test_only_human_string_content_counts_as_user(self):
+    def test_human_strings_and_text_blocks_count_as_user(self):
         records = [
             cl_user("Where is the pilot data?"),
             cl_user("NO_ORIGIN_STR_TEXT", origin=None),
@@ -551,10 +551,10 @@ class ClaudeUserTextTests(TempAtlasCase):
             cl_text("ok", stop="end_turn"),
         ]
         _, body = self.condense_claude(records)
-        self.assertEqual(labels(body), ["USER", "AGENT (final)"])
+        self.assertEqual(labels(body), ["USER", "USER", "AGENT (final)"])
         self.assertIn("Where is the pilot data?", body)
         self.assertNotIn("NO_ORIGIN_STR_TEXT", body)
-        self.assertNotIn("LIST_CONTENT_TEXT", body)
+        self.assertEqual(body.count("LIST_CONTENT_TEXT"), 1)
 
     def test_task_notification_and_peer_origins_are_dropped(self):
         records = [

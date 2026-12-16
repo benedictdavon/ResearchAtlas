@@ -340,7 +340,14 @@ def cmd_paths(cfg, args):
     wp = work_paths(cfg)
     roots = cfg["paths"]["roots"]
     sessions = _load_pathhits(wp["pathhits_dir"])
-    if not sessions:
+    if wp["sessions_index"].is_file():
+        indexed = list(read_jsonl(wp["sessions_index"]))
+        valid = {(r["source"], r["id"], r["short_id"]) for r in indexed if not r.get("stale")}
+        sessions = [r for r in sessions if (r["source"], r.get("id"), r["short_id"]) in valid]
+        if len(sessions) != len(valid) or any(r.get("stale") for r in indexed):
+            print("INCOMPLETE path evidence; run extract before paths", file=sys.stderr)
+            return 1
+    elif not sessions:
         print(f"no pathhits in {wp['pathhits_dir']}; run `extract` first", file=sys.stderr)
         return 1
     rows = _paths_aggregate(sessions, roots, cfg["paths"]["max_session_ids"])
@@ -368,5 +375,6 @@ def cmd_paths(cfg, args):
         r["kind"] = _path_kind(r["path"], r["is_dir"])
     write_jsonl(wp["paths"], rows)
     print(f"wrote {wp['paths']}")
+    (wp["work"] / ".paths-dirty").unlink(missing_ok=True)
     _print_paths_summary(rows, len(sessions), verify_s)
     return 0

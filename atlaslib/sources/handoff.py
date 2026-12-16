@@ -103,6 +103,8 @@ def classify_text(text):
     if len(notices) != 1:
         return _ambiguous(f"{len(notices)} selection notices (expected 1)")
     notice = notices[0]
+    if len(notice.group("selected")) > 10:
+        return _ambiguous("unreasonable declared history length")
     declared = int(notice.group("selected"))
     delimiters = list(DELIMITER_RE.finditer(body))
     if not delimiters:

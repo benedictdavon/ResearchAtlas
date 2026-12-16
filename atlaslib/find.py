@@ -110,11 +110,34 @@ def find_paths(path, words):
     return hits
 
 
+def published_files(sdir):
+    """Only indexed, non-stale sessions. Hand-built pre-index demo folders still work."""
+    index = sdir.parent / "sessions.jsonl"
+    if not index.exists():
+        return sorted(sdir.glob("*.md"))
+    names = {
+        Path(r["condensed_path"]).name for r in read_jsonl(index) if r.get("condensed_path") and not r.get("stale")
+    }
+    return sorted(sdir / name for name in names if (sdir / name).is_file())
+
+
+def lead_label(md, line):
+    """Keep the trust label even when the match is in the body of an unverified lead."""
+    heading = ""
+    with md.open(encoding="utf-8", errors="replace") as fh:
+        for n, text in enumerate(fh, 1):
+            if n > line:
+                break
+            if text.startswith("### "):
+                heading = text
+    return "[UNVERIFIED LEAD] " if "UNVERIFIED LEAD" in heading else ""
+
+
 def find_sessions(sdir, words, home):
     """Condensed sessions with a message (### section) containing every word, most matching messages first.
     Each hit: (rank key, file label, title, n matching messages, (line no, text) of the best line)."""
     hits = []
-    for md in sorted(sdir.glob("*.md"), key=lambda p: p.name):
+    for md in published_files(sdir):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         title = lines[0].strip()[2:] if lines and lines[0].startswith("# ") else md.stem
@@ -190,7 +213,7 @@ def session_messages(sdir, home, header=False):
     """(file label, title, [(start line, [(line no, text)])]) per condensed session. By default the header block
     before the first `### ` heading is not a message: it holds metadata and a title that repeats the first user
     message, and would take one of the per-session slots. `header=True` keeps it, as find_sessions does."""
-    for md in sorted(sdir.glob("*.md"), key=lambda p: p.name):
+    for md in published_files(sdir):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         title = lines[0].strip()[2:] if lines and lines[0].startswith("# ") else md.stem
@@ -318,6 +341,10 @@ def cmd_find(cfg, args):
     if not words:
         print("error: empty search term", file=sys.stderr)
         return 2
+    expand = getattr(args, "open", False)
+    if expand and getattr(args, "current", False):
+        print("error: --open cannot be combined with --current", file=sys.stderr)
+        return 2
     if getattr(args, "current", False):
         return cmd_find_current(cfg, args, words)
     ranked = getattr(args, "ranked", False)
@@ -330,7 +357,9 @@ def cmd_find(cfg, args):
     kdir = cfg["project"]["knowledge_dir"]
     stats = {} if ranked else None
     know = rank_knowledge(kdir, words, cfg["home"], stats) if ranked else find_knowledge(kdir, words, cfg["home"])
-    paths = find_paths(wp["paths"], words)
+    # A successful paths rebuild clears this marker. Do not surface old paths during recovery.
+    paths_file = wp["paths"] if not (wp["work"] / ".paths-dirty").exists() else None
+    paths = find_paths(paths_file, words) if paths_file else []
     if legacy:
         sess = find_sessions(wp["sessions_dir"], words, cfg["home"])
     else:
@@ -344,13 +373,22 @@ def cmd_find(cfg, args):
         )
         return 0
     shown_words = query_tokens(words) if ranked else words
-    lacks = coverage_report(stats, query_tokens(words), wp["paths"], bool(paths)) if ranked else no_label
+    lacks = coverage_report(stats, query_tokens(words), paths_file, bool(paths)) if ranked else no_label
     if know:
         order = "BM25, best first" if ranked else "best first"
         print(f"== knowledge: {len(know)} matching sections ({order})")
         for _, rel, start, path, best in know[: args.limit]:
             shown = path[1:] if len(path) > 1 else path  # the file's title heading is implied by the file name
             print(f"  {rel}:{start}  {' > '.join(shown) or '(top of file)'}{lacks((rel, start))}")
+            if expand:
+                expand = False
+                with (cfg["home"] / rel).open(encoding="utf-8", errors="replace") as fh:
+                    body = next(body for line, _, body in md_sections(fh) if line == start)
+                section = "\n".join(text for _, text in body)
+                print(section[:2000])
+                if len(section) > 2000:
+                    print("[truncated; open the cited section before deciding]")
+                continue
             for _, n, text in best:
                 print(f"      :{n}  {snippet(text, shown_words)}")
         more(len(know), args.limit)
@@ -366,7 +404,8 @@ def cmd_find(cfg, args):
             _, rel, title, n_msgs, lines = hit
             print(f"  {title}  [{n_msgs} msg]")
             for _, n, text in [(None, *lines)] if legacy else lines:
-                print(f"      {rel}:{n}  {snippet(text, shown_words)}{lacks((rel, n))}")
+                label = lead_label(cfg["home"] / rel, n)
+                print(f"      {rel}:{n}  {label}{snippet(text, shown_words)}{lacks((rel, n))}")
         more(len(sess), args.limit)
     return 0
 
@@ -377,7 +416,7 @@ def no_label(key):
 
 def path_vocabulary(path, terms):
     """Query terms that occur as a token of any path in paths.jsonl."""
-    if not path.is_file():
+    if path is None or not path.is_file():
         return set()
     return set(terms) & {t for r in read_jsonl(path) for t in tokens(r.get("path") or "")}
 

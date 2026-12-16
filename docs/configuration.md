@@ -145,3 +145,10 @@ Truncation limits, in characters, for the condensed transcripts. Longer text is 
 |---|---|
 | `abbreviations` | Short prefixes for long paths in the knowledge files, e.g. `DP/experiments/run_01/`. `refresh` expands them before checking cited paths |
 | `new_path_min_sessions` | `refresh` reports uncited new paths used in at least this many sessions |
+
+## Restrict session selection
+
+Set `include_mentions = false` under `[project]` to disable selection by text alone. The default is true for
+compatibility. For a single isolated project also set `cwd_also = []`, specify only its roots and use a unique
+work directory. Parent and fork inheritance still apply. Refresh after changing scope. A transcript mixing several
+projects can contain other material even when its working directory qualifies.
