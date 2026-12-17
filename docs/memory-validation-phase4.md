@@ -513,4 +513,82 @@ for 140 tasks.
 - Paired differences use a dialogue-cluster bootstrap and exact McNemar on all-followed, for K vs F, R9 vs R8,
   R9 vs C, K vs N and F vs N.
 
-**Results.** *Pending; see the run status in section 9.*
+**Results** (140 tasks, 35 dialogues; `work/memorycode/pilot/metrics.json`). The score is the mean share of
+applicable latest instructions followed. "All" counts tasks with every instruction followed.
+
+| Arm | Score | All | All, Wilson 95% | Median input tokens |
+| --- | --- | --- | --- | --- |
+| N (no history) | 0.015 | 0/140 | 0.00–0.03 | 869 |
+| C (BM25 over raw turns, task as query) | 0.390 | 5/140 | 0.02–0.08 | 1,676 |
+| R8 (ResearchAtlas transcripts) | 0.581 | 20/140 | 0.09–0.21 | 7,993 |
+| R9 (R8 plus curated knowledge) | 0.658 | 35/140 | 0.19–0.33 | 8,696 |
+| K (curated knowledge only) | 0.662 | **42/140** | 0.23–0.38 | 5,687 |
+| F (full history) | **0.805** | **52/140** | 0.30–0.45 | 24,523 |
+
+The published full-history outputs, scored on the same 140 tasks, are context only (different models and dates):
+
+| Model | Score | All |
+| --- | --- | --- |
+| GPT-4o | 0.376 | 8/140 |
+| Llama 3.1 405B | 0.248 | 0/140 |
+| Llama 3.1 70B | 0.165 | 1/140 |
+| Llama 3.1 8B | 0.144 | 1/140 |
+| Command R+ | 0.129 | 0/140 |
+
+Paired comparisons (difference in mean score with a dialogue-cluster bootstrap 95% interval; exact McNemar on "all"):
+
+| Comparison | Score difference | 95% interval | "All" discordant | McNemar p |
+| --- | --- | --- | --- | --- |
+| R8 → R9 (what curated text adds) | +0.077 | +0.017 to +0.142 | 8 / 23 | 0.011 |
+| C → R9 | +0.269 | +0.180 to +0.354 | 2 / 32 | < 0.001 |
+| N → K | +0.647 | +0.531 to +0.756 | 0 / 42 | < 0.001 |
+| F → K | −0.143 | −0.249 to −0.042 | 21 / 11 | 0.11 |
+| F → R9 | −0.147 | −0.224 to −0.069 | 26 / 9 | 0.006 |
+| K → R9 | −0.003 | −0.067 to +0.063 | 17 / 10 | 0.25 |
+
+What the pilot shows (exploratory):
+
+- **Curated knowledge carries knowledge stated in no single session.**
+  - Adding it to the same retrieval (R8 → R9) raises the share of fully compliant code from 14% to 25%.
+  - Knowledge alone (K) is the best memory arm on that measure, with 35% less input than R9.
+  - This is the first benchmark in the study where the curated layer measurably improves answers. On LongMemEval it
+    did not.
+- **Retrieval by the task text fails.** BM25 with the task as query (C) finds few rules, because the task never
+  mentions them. ResearchAtlas's agent-written queries do better, but still trail curated text.
+- **Full history still wins at these lengths.** The median full history is 73 KB, so it fits the reader's context.
+  Memory pays off only where history outgrows the context. This pilot does not reach that point.
+
+**Score by number of sessions:**
+
+| Sessions | F | R8 | R9 | K |
+| --- | --- | --- | --- | --- |
+| 10 | 0.81 | 0.58 | 0.78 | 0.91 |
+| 15 | 0.94 | 0.68 | 0.79 | 0.79 |
+| 20 | 0.86 | 0.84 | 0.87 | 0.93 |
+| 30 | 0.80 | 0.72 | 0.78 | 0.83 |
+| 40 | 0.77 | 0.55 | 0.72 | 0.86 |
+| 50 | 0.72 | 0.46 | 0.47 | **0.13** |
+| 100 | 0.73 | 0.24 | 0.20 | **0.19** |
+
+**Failure analysis: the curator refuses non-research material.**
+
+- Up to 10 sessions, curation is one initial-build call.
+- Beyond that, the production pipeline first extracts claims. 12 of the 35 claim-extraction replies opened with a
+  refusal:
+  - most because the dialogues "are not the research-data material the prompt was written for";
+  - one because it "has no file-writing tools", an artefact of replaying curation as a text-only call.
+- 8 of those 12 still delivered claims. 4 delivered none:
+  - 3 of the 5 fifty-session dialogues, where K scores 0.00, 0.01 and 0.00;
+  - 1 hundred-session dialogue.
+- At 100 sessions, the rules are scattered over 109 sessions in one 300 KB claim batch, and both retrieval (R8 0.24)
+  and curation (K 0.19) lose most of them. Full history keeps 0.73.
+
+The curation prompts are written for research projects: datasets, experiments, paths. Knowledge outside that schema,
+here coding conventions, is refused or dropped. That limits domain generality, not retrieval.
+
+**Cost.**
+
+- 70 curation calls ($1.19 API-equivalent) and 140 query calls.
+- 840 answer calls: N $0.05, C $0.14, R8 $0.32, R9 $0.34, K $0.27, F $1.12.
+- Median ingest: 1.1 s per dialogue. Raw dialogue: 150 KB; condensed: 96 KB; knowledge: 12 KB.
+- No reply had an identifier redacted.
