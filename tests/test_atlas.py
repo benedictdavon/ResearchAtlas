@@ -11,6 +11,7 @@ Run from the repository root: python -m unittest discover -s tests -v
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -22,7 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 from atlaslib.cli import main  # noqa: E402
-from atlaslib.core import clean_path, load_config, parse_ts, path_regex, scan_paths, under, work_paths  # noqa: E402
+from atlaslib.core import clean_path, load_config, parse_ts, path_regex, read_jsonl, scan_paths, under, work_paths  # noqa: E402
 from atlaslib.extract import discover_candidates, select_candidates  # noqa: E402
 from atlaslib.refresh import atlas_feedback, cited_paths, expand_cited  # noqa: E402
 from atlaslib.review import condensed_digest, load_ledger, parse_report, pending_sessions, session_key  # noqa: E402
@@ -832,11 +833,42 @@ class SelectionTests(TempAtlasCase):
         cands, guardians = discover_candidates(self.cfg, [])
         self.assertEqual(guardians, 0)
         by_id = {c["id"]: c for c in cands}
+        parent = f"aaa111.{sid}"
+        child = f"bbb222.{sid}"
         self.assertEqual(by_id[sid]["kind"], "root")
-        self.assertEqual(by_id["aaa111"]["parent_id"], sid)
-        self.assertEqual(by_id["aaa111"]["kind"], "subagent")
-        self.assertEqual(by_id["bbb222"]["parent_id"], "aaa111")
+        self.assertEqual(by_id[parent]["parent_id"], sid)
+        self.assertEqual(by_id[parent]["kind"], "subagent")
+        self.assertEqual(by_id[child]["parent_id"], parent)
         self.assertEqual(by_id[sid]["cwd"], ROOT_DP)
+
+    def test_parent_scope_preserves_both_subagents_but_does_not_cross_selection(self):
+        proj = self.tmp / "claude" / "projects" / "-home-user-research-demo_project"
+        owners = (CL_A, CL_B)
+        for owner, cwd in zip(owners, (ROOT_DP, OTHER_CWD), strict=True):
+            dump_jsonl(proj / f"{owner}.jsonl", [cl_user("root", cwd=cwd)])
+            agents = proj / owner / "subagents"
+            dump_jsonl(agents / "agent-a12345678.jsonl", [cl_user("same task", cwd=OTHER_CWD, origin=None)])
+            dump_jsonl(agents / "agent-b12345678.jsonl", [cl_user(f"child {owner}", cwd=OTHER_CWD, origin=None)])
+            (agents / "agent-b12345678.meta.json").write_text(
+                json.dumps({"parentAgentId": "a12345678"}), encoding="utf-8"
+            )
+        candidates, _ = discover_candidates(self.cfg, [])
+        self.assertEqual(
+            select_candidates(candidates, self.cfg),
+            {
+                ("claude", CL_A): "cwd",
+                ("claude", f"a12345678.{CL_A}"): "parent",
+                ("claude", f"b12345678.{CL_A}"): "parent",
+            },
+        )
+        dump_jsonl(proj / f"{CL_B}.jsonl", [cl_user("now selected", cwd=ROOT_DP)])
+        self.assertEqual(main(["--config", str(self.cfg_path), "refresh", "--no-verify-cited"]), 0)
+        rows = list(read_jsonl(work_paths(self.cfg)["sessions_index"]))
+        agents = [r for r in rows if r["kind"] == "subagent"]
+        self.assertEqual(
+            {r["id"] for r in agents}, {f"{aid}.{owner}" for aid in ("a12345678", "b12345678") for owner in owners}
+        )
+        self.assertEqual(len({r["condensed_path"] for r in agents}), 4)
 
 
 # ---------------------------------------------------------------------------
@@ -1153,6 +1185,65 @@ class ReviewLedgerTests(TempAtlasCase):
         new, changed = self.pending()
         self.assertEqual(len(new), 4)
         self.assertEqual(changed, [])
+
+    def test_review_matches_uniform_line_endings_in_legacy_digest(self):
+        rec = self.rows[2]
+        Path(rec["condensed_path"]).write_bytes(b"one\r\ntwo\rthree\n")
+        for ending in (b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                reviewed = ending.join((b"one", b"two", b"three", b""))
+                row = {"sha": hashlib.sha256(reviewed).hexdigest()[:12], "bytes": len(reviewed)}
+                self.assertEqual(pending_sessions([rec], {session_key(rec): row}), ([], []))
+
+    def test_line_ending_compatibility_does_not_hide_body_changes(self):
+        rec = self.rows[2]
+        reviewed = b"one\ntwo\nthree\n"
+        row = {"sha": hashlib.sha256(reviewed).hexdigest()[:12], "bytes": len(reviewed)}
+        for current in (b"one\r\n two\rthree\n", b"one\r\ntwo\r\rthree\n", b"one\r\ntwo\rthree"):
+            with self.subTest(current=current):
+                Path(rec["condensed_path"]).write_bytes(current)
+                new, changed = pending_sessions([rec], {session_key(rec): row})
+                self.assertEqual(new, [])
+                self.assertEqual(changed, [(rec, hashlib.sha256(current).hexdigest()[:12], len(current), row)])
+
+    def test_legacy_subagent_review_requires_a_unique_matching_digest(self):
+        aid = "abcdef1234"
+        rows = []
+        for owner in (CL_A, CL_B):
+            sid = f"{aid}.{owner}"
+            row = self.session("claude", owner, "unused")
+            short = sid
+            file = self.sdir / f"claude_{short}.md"
+            file.write_bytes(
+                f"# claude:{short} — task\n- kind: subagent\n- id: {sid} · parent: {owner}\nbody\rend\n".encode()
+            )
+            row.update(
+                id=sid,
+                short_id=short,
+                kind="subagent",
+                agent_id=aid,
+                owner_session_id=owner,
+                parent_id=owner,
+                condensed_path=str(file),
+            )
+            rows.append(row)
+        legacy = f"# claude:{aid[:8]} — task\r\n- kind: subagent\r\n- id: {aid} · parent: {CL_A}\r\nbody\r\nend\r\n"
+        digest = hashlib.sha256(legacy.encode()).hexdigest()[:12]
+        ledger = {f"claude:{aid}": {"sha": digest, "bytes": len(legacy.encode())}}
+        unresolved = []
+        new, changed = pending_sessions(rows, ledger, unresolved_legacy=unresolved)
+        self.assertEqual([r["id"] for r, *_ in new], [rows[1]["id"]])
+        self.assertEqual((changed, unresolved), ([], []))
+        self.assertEqual(list(ledger), [f"claude:{aid}"])
+
+        new, changed = pending_sessions([*rows, rows[0]], ledger, unresolved_legacy=unresolved)
+        self.assertEqual(len(new), 3)
+        self.assertEqual((changed, unresolved), ([], [f"claude:{aid}"]))
+
+        unresolved.clear()
+        new, changed = pending_sessions(rows[1:], ledger, unresolved_legacy=unresolved)
+        self.assertEqual(len(new), 1)
+        self.assertEqual((changed, unresolved), ([], [f"claude:{aid}"]))
 
     def test_marked_session_is_no_longer_pending_until_its_text_changes(self):
         rc, _, _ = self.mark("copilot:7f3b", "--note", "merged")

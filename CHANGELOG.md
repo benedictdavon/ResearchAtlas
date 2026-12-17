@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Project memory reliability
+- Preserve reviews across line-ending-only changes when the reconstructed older output matches the ledger (D51).
+- Index a standalone Copilot responder-metadata stub as an empty chat, without accepting other bad operations (D50).
+- Scope Claude subagent IDs to their owning sessions so duplicate agent IDs no longer block extraction.
+  Recognize unambiguous legacy review digests without editing the ledger (D49).
 - Recover staged session updates after interruption, exclude stale evidence from review and search,
   preserve unavailable sources, and disambiguate session IDs.
 - Validate normalized mentions, Claude text blocks, task revisions and conflicting closure outcomes.

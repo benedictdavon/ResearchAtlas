@@ -18,6 +18,7 @@ from pathlib import Path
 
 from atlaslib import publication
 from atlaslib.core import under, work_paths
+from atlaslib.sources.claude import scoped_agent_id
 
 DEFAULT_OUTPUT_BUDGET = 16_000
 MAX_OUTPUT_BUDGET = 262_144
@@ -226,14 +227,24 @@ def _candidate_path(row, roots):
         raise ToolResultError("indexed Codex source has an unexpected filename")
     if source == "claude":
         kind = row.get("kind")
-        expected = f"agent-{sid}.jsonl" if kind == "subagent" else f"{sid}.jsonl"
-        if path_abs.name != expected:
-            raise ToolResultError("indexed Claude source identity does not match its filename")
         parts = path_abs.relative_to(root_abs).parts
         if (kind == "subagent" and (len(parts) != 4 or parts[2] != "subagents")) or (
             kind != "subagent" and len(parts) != 2
         ):
             raise ToolResultError("indexed Claude source has an unexpected location")
+        aid = row.get("agent_id", sid)
+        owner = row.get("owner_session_id")
+        if kind == "subagent" and ("agent_id" in row or "owner_session_id" in row):
+            if (
+                not isinstance(aid, str)
+                or not SESSION_ID_RE.fullmatch(aid)
+                or owner != parts[1]
+                or sid != scoped_agent_id(owner, aid)
+            ):
+                raise ToolResultError("indexed Claude subagent identity does not match its owning session")
+        expected = f"agent-{aid}.jsonl" if kind == "subagent" else f"{sid}.jsonl"
+        if path_abs.name != expected:
+            raise ToolResultError("indexed Claude source identity does not match its filename")
     return path_abs, resolved
 
 
@@ -272,8 +283,9 @@ def _excluded_sessions(cfg, rows):
             continue
         if parent is not None and not isinstance(parent, str):
             raise ToolResultError("indexed session has an invalid parent identity")
-        if any(sid.startswith(prefix) for prefix in prefixes) or (
-            parent and any(parent.startswith(prefix) for prefix in prefixes)
+        owner = row.get("owner_session_id")
+        if any(
+            value.startswith(prefix) for value in (sid, parent, owner) if isinstance(value, str) for prefix in prefixes
         ):
             excluded.add((source, sid))
     changed = True

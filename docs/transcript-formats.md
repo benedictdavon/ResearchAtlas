@@ -54,6 +54,8 @@ If they are ever needed, open the SQLite files read-only (`mode=ro`).
   `apiBlockIndex`. File order is not strictly chronological.
 - Subagent `.meta.json` holds `toolUseId`, `spawnDepth` and, at depth 2, `parentAgentId`. Subagent files never
   repeat the parent's history; the parent holds only the hand-back.
+- The `agent-<id>.jsonl` filename identifies a subagent within the owning session directory, not across sessions.
+  The index uses `<agent-id>.<owning-session-id>` for a subagent and scopes nested parents the same way (D49).
 - No compaction records were observed. `system` with `subtype=away_summary` is a recap.
 
 ## Transcript parsing rules
@@ -212,8 +214,9 @@ Copilot keeps history in several places, depending on which client produced it (
 - `kind:1`: set `v` at key path `k`;
 - `kind:2`: optionally truncate the list at `k` to index `i`, then append the list `v` (no `v` = truncate only).
 
-Replay is tolerant: missing intermediate containers are created; bad ops are counted and skipped. A log without a
-snapshot yields no content.
+Replay creates missing intermediate containers and counts bad ops; extraction fails if any remain. A log
+consisting of just one `kind:1` set of the `responderUsername` string legitimately has no snapshot. It is
+indexed as an empty chat without a replay error (D50).
 
 Each request has `message.text`, `timestamp` (ms), `modelId`, `variableData` (attachments), `editedFileEvents`,
 `result.metadata` and `response[]` parts:

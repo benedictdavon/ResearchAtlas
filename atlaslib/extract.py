@@ -20,7 +20,9 @@ from atlaslib.sources import SOURCES
 #   1: release 0.1.2 and earlier (implicit)
 #   2: T3 handoff separation (D35)
 #   3: normalized mentions and text-block handoffs (D39)
-PARSER_REVISION = 3
+#   4: scoped Claude subagent identities (D49)
+#   5: acknowledge empty Copilot chat stubs (D50)
+PARSER_REVISION = 5
 
 
 def extract_fingerprint(cfg):
@@ -59,10 +61,11 @@ def discover_candidates(cfg, codex_paths=None, skipped=None):
     return cands, skipped.get("codex", 0)
 
 
-def assign_names(cands, prev):
+def assign_names(cands, prev, legacy_keys):
     """Keep existing unambiguous aliases and expand collisions to full IDs, including warm runs."""
     used = {}
     for key, rec in prev.items():
+        key = legacy_keys.get(key, key)
         used.setdefault((key[0], rec["short_id"].casefold()), set()).add(key[1])
     seen = set()
     for c in cands:
@@ -131,7 +134,9 @@ def select_candidates(cands, cfg):
     cwd_roots = proj["roots"] + proj["cwd_also"]
     ex_ids = tuple(proj.get("exclude_ids", []))
     for c in cands:
-        c["excluded"] = under(c["cwd"], excl) or bool(ex_ids and c["id"].startswith(ex_ids))
+        c["excluded"] = under(c["cwd"], excl) or bool(
+            ex_ids and (c["id"].startswith(ex_ids) or c.get("owner_session_id", "").startswith(ex_ids))
+        )
     # Children of an excluded session (subagents, forks) are excluded too (D20).
     changed = True
     while changed:
@@ -296,6 +301,8 @@ def finalize(c, st, sel_by, ctx):
         "cli_version": cli,
         "fingerprint": ctx["fingerprint"],
     }
+    if "agent_id" in c:
+        rec.update(agent_id=c["agent_id"], owner_session_id=c["owner_session_id"])
     t3 = st.get("t3") or {}
     if any(t3.get(k) for k in ("inline", "replayed", "ambiguous", "unattributed")):
         # D35: kept out of the condensed text, path hits and titles; refresh shows unresolved ones every run.
@@ -339,8 +346,18 @@ def extract_staged(cfg, args, wp, stage):
     cache = {(r["source"], r["id"]): r for r in read_jsonl(unsel_path)} if unsel_path.exists() else {}
     skipped = {}
     cands, guardians = discover_candidates(cfg, skipped=skipped)
-    assign_names(cands, prev)
-    ctx["prev"] = prev
+    legacy_paths = {(c["agent_id"], str(c["path"])): c["key"] for c in cands if "agent_id" in c}
+    legacy_keys = {
+        key: legacy_paths[key[1], rec["raw_path"]]
+        for key, rec in prev.items()
+        if key[0] == "claude"
+        and rec.get("kind") == "subagent"
+        and "agent_id" not in rec
+        and (key[1], rec.get("raw_path")) in legacy_paths
+    }
+    assign_names(cands, prev, legacy_keys)
+    prior_candidates = prev | {new: prev[old] for old, new in legacy_keys.items()}
+    ctx["prev"] = prior_candidates
     sel = select_candidates(cands, cfg)
     for mod in SOURCES.values():
         mod.prepare(cfg, ctx)
@@ -356,7 +373,7 @@ def extract_staged(cfg, args, wp, stage):
         key = c["key"]
         if key in sel or c["excluded"] or not cfg["project"].get("include_mentions", True):
             continue
-        pr = prev.get(key)
+        pr = prior_candidates.get(key)
         if (
             not args.force
             and pr
@@ -432,7 +449,7 @@ def extract_staged(cfg, args, wp, stage):
     # exits 1 and refresh reports itself incomplete (D36). A new session that failed has nothing to keep.
     kept = 0
     for key, err in sorted(errors.items()):
-        pr = prev.get(key)
+        pr = prior_candidates.get(key)
         if pr and outputs_exist(pr, wp["pathhits_dir"], ctx["home"]):
             rows.append({**pr, "stale": True, "error": err[:300]})
             kept += 1

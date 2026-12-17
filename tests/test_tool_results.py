@@ -180,6 +180,37 @@ class ToolResultTests(TempAtlasCase):
         self.assertIn("block:0", report["action_ref"])
         self.assertIn("block:0", report["result_ref"])
 
+    def test_claude_subagent_lookup_validates_scoped_identity(self):
+        owner, aid = "owning-session", "abc123def"
+        sid = f"{aid}.{owner}"
+        path = self.tmp / "claude" / "projects" / "project-key" / owner / "subagents" / f"agent-{aid}.jsonl"
+        dump_jsonl(
+            path,
+            [
+                {
+                    "type": "user",
+                    "cwd": ROOT_DP,
+                    "sessionId": owner,
+                    "message": {"role": "user", "content": "inspect it"},
+                },
+                cl_block({"type": "tool_use", "id": "toolu_child", "name": "Read", "input": {}}),
+                {
+                    "type": "user",
+                    "message": {
+                        "role": "user",
+                        "content": [{"type": "tool_result", "tool_use_id": "toolu_child", "content": "result"}],
+                    },
+                },
+            ],
+        )
+        row = tool_row("claude", sid, ROOT_DP, path, kind="subagent")
+        row.update(agent_id=aid, owner_session_id=owner)
+        self.write_index([row])
+        self.assertIn(f"claude:{sid} ", retrieve_tool_result(self.cfg, "toolu_child")["action_ref"])
+        self.write_index([dict(row, owner_session_id="another-session")])
+        with self.assertRaisesRegex(ToolResultError, "does not match its owning session"):
+            retrieve_tool_result(self.cfg, "toolu_child")
+
     def test_same_call_id_in_multiple_project_sessions_fails_closed(self):
         rows = []
         for sid in ("codex-ambiguous-01", "codex-ambiguous-02"):
