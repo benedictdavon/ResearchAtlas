@@ -638,6 +638,11 @@ def _file_candidates(cfg, file_part):
         absolute = Path(os.path.abspath(candidate))
         if not _inside(absolute, allowed_roots):
             continue
+        # Only a candidate that exists can be evidence. A base that lacks the file (e.g. a project root under macOS's
+        # /home symlink) must not reject a citation that resolves elsewhere; an existing file behind a redirect still
+        # fails the parent-chain check below.
+        if not os.path.lexists(absolute):
+            continue
         try:
             _check_parent_chain(absolute)
             info = absolute.lstat()

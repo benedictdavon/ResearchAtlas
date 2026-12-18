@@ -103,6 +103,21 @@ class RetrievalTests(CacheCase):
         self.assertEqual(redirected["status"], "rejected")
         self.assertIn("redirect", redirected["reason"])
 
+    def test_redirected_root_without_the_file_does_not_reject_a_valid_citation(self):
+        # macOS: /home is a symlink, so a project root under it must not poison a citation found elsewhere.
+        from atlaslib import retrieval
+
+        root = self.tmp / "redirected-empty-root"
+        root.mkdir()
+        cfg, _ = make_config(self.tmp / "redirect-empty-atlas", roots=(str(root),))
+        knowledge = Path(cfg["project"]["knowledge_dir"])
+        knowledge.mkdir(parents=True, exist_ok=True)
+        (knowledge / "policy.md").write_text("target\n", encoding="utf-8")
+        root_inode = root.lstat().st_ino
+        with mock.patch.object(retrieval, "_is_redirect", side_effect=lambda info: info.st_ino == root_inode):
+            result = retrieval._verify_file_citation(cfg, "[file:policy.md:1]")
+        self.assertEqual(result["status"], "verified_current_source", result)
+
     def test_file_citation_rejects_out_of_scope_absolute_paths(self):
         outside = self.tmp / "outside.md"
         outside.write_text("outside scope\n", encoding="utf-8")

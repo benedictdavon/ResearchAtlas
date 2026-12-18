@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ## [0.2.0] - 2026-12-18
 
 ### Project memory reliability
+- File-citation checks ignore a configured base that does not contain the cited file, so a project root under
+  a symlink (such as macOS `/home`) no longer rejects a valid citation; an existing file behind a redirect is
+  still refused.
 - Recover a complete Claude or Codex record behind leading NUL padding left by an interrupted write, with a
   warning; padding alone or an incomplete record still fails extraction (D52).
 - Preserve reviews across line-ending-only changes when the reconstructed older output matches the ledger (D51).
