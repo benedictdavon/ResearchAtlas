@@ -190,7 +190,8 @@ def cmd_refresh(cfg, args):
         return 1
     index = list(read_jsonl(wp["sessions_index"]))
     ledger_path = cfg["project"]["review_ledger"]
-    new, changed = pending_sessions(index, load_ledger(ledger_path), cfg["home"])
+    unresolved_legacy = []
+    new, changed = pending_sessions(index, load_ledger(ledger_path), cfg["home"], unresolved_legacy)
     print(
         f"extract: {len(index)} sessions indexed; {len(index) - len(new) - len(changed)} reviewed, "
         f"{len(new)} new, {len(changed)} changed since review "
@@ -211,6 +212,8 @@ def cmd_refresh(cfg, args):
     # Step 3a: sessions to review, then atlas feedback found in them.
     print_sessions("New sessions (not reviewed)", new, cfg["home"])
     print_sessions("Changed since review (condensed text differs)", changed, cfg["home"])
+    if unresolved_legacy:
+        print(f"Legacy Claude reviews not assigned (no unique digest match): {len(unresolved_legacy)}")
     print()
     feedback = [(rec, atlas_feedback(condensed_file(rec, cfg["home"]))) for rec, *_ in new + changed]
     feedback = [(rec, hits) for rec, hits in feedback if hits]

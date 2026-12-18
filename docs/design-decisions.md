@@ -623,3 +623,48 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   coverage remains unknown. D41 sees user-role evidence only. The harness does not run readers or judges, calculate
   answer accuracy, execute external systems, or establish that a supplied cohort label is truthful. Hashes detect
   changes relative to the stored manifest but are not signatures against coordinated artifact and manifest edits.
+
+## D49. Scope Claude subagent identities to the owning session (2026-12-17)
+
+- **Problem:** different Claude sessions may reuse an agent ID. A global duplicate check blocked extraction,
+  including for sessions outside project selection. Byte-identical records can still have different parents.
+- **Decision:** use `<agent-id>.<owning-session-id>` as the indexed subagent ID and resolve nested parents in the
+  same owner. Keep existing short citations when unambiguous; use scoped IDs for collisions. Exact-source reads
+  validate both the owner directory and native agent filename. Reject duplicates within a scope.
+- **Review compatibility:** reconstruct the old identity header in memory and compare the full condensed digest
+  (including the legacy CRLF variant). Recognize a legacy review only for a unique matching indexed record.
+  Unresolved legacy entries stay in the ledger and affected records without scoped reviews remain pending.
+  Refresh does not rewrite the ledger.
+- **Alternatives:** keep the first file or deduplicate by content (loses distinct parent context); derive the ID
+  from a path or content hash (changes on a move or append).
+
+## D50. Accept standalone Copilot responder metadata as an empty chat (2026-12-17)
+
+- A VS Code chat log can consist of one `kind:1` assignment to `responderUsername`, with no snapshot or messages.
+  Keep the session and its empty review digest without synthesizing history. Require the exact one-operation
+  shape; do not relax failures for malformed or unreplayable records in other logs.
+- Do not synthesize a base snapshot for arbitrary snapshotless logs: later operations may depend on missing
+  history and must still trigger an incomplete extraction.
+
+## D51. Verify line-ending-only review changes against the ledger (2026-12-17)
+
+- Older extraction read the body with universal newlines before writing LF on POSIX or CRLF on Windows. Preserving
+  the body's original line endings can give the same text a different digest, including when it contains mixed
+  CRLF, LF, and standalone CR.
+- Keep the exact condensed bytes and the ledger unchanged. If the exact digest does not match, reconstruct the two
+  older output styles and require a full review digest match and, when recorded, the matching byte count. Apply the
+  same rule after reconstructing a legacy Claude identity; it must still match only one owner (D49).
+- Do not ignore other whitespace or changes to the number of line breaks. Do not rewrite output or rebaseline the
+  ledger: either would change existing digests without evidence of what was reviewed.
+
+## D52. Recover complete records behind leading NUL padding (2026-12-18)
+
+- An interrupted write can leave a zero-filled block in front of the next complete JSONL record. A real Claude
+  session had two subagent lines with about 8 KB of NUL bytes before an intact record. Version 0.1.2 skipped them
+  silently; the strict extraction rule (D50) failed the session permanently, so `refresh` never produced a review
+  report for an atlas containing it.
+- Strip only leading NUL bytes, then require a complete JSON record. Count each recovered line and warn. A line
+  that is only NUL padding, a padded incomplete record, or a NUL inside a record still counts as malformed. The
+  strict tool-result reader (D42) applies the same rule and refuses a padding-only line.
+- Bump the parser revision so indexed sessions re-extract. Do not strip NULs elsewhere or relax other malformed
+  lines: that would hide corruption the reviewer should see.

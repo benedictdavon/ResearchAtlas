@@ -390,14 +390,16 @@ def replay_oplog(path):
     kind 0 = full snapshot; kind 1 = set v at key path k; kind 2 = truncate the list at k to i (if given) and
     extend it with v (null v = truncate only). Missing dict/list levels are created, so a set into an absent parent
     recovers. An op that still cannot be applied is counted and skipped: a line that is not JSON, an op before any
-    snapshot (state is still None), a list op on a non-list. A file with no snapshot returns (None, n_ops).
+    snapshot (state is still None), a list op on a non-list. A standalone responder-metadata stub has no
+    replayable content and is not an error (D50).
     """
-    state, bad = None, 0
+    state, bad, n_ops, responder_stub = None, 0, 0, False
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
+            n_ops += 1
             try:
                 op = json.loads(line)
             except json.JSONDecodeError:
@@ -407,6 +409,15 @@ def replay_oplog(path):
                 bad += 1
                 continue
             kind, k, v = op.get("kind"), op.get("k"), op.get("v")
+            if n_ops == 1:
+                responder_stub = (
+                    type(kind) is int
+                    and kind == 1
+                    and k == ["responderUsername"]
+                    and isinstance(v, str)
+                    and op.keys() == {"kind", "k", "v"}
+                    and "\ufffd" not in line
+                )
             if kind == 0 and isinstance(v, dict):
                 state = v
                 continue
@@ -418,7 +429,7 @@ def replay_oplog(path):
                     ok = _extend(state, k, v or [], op.get("i"))  # v null = truncate only (e.g. pendingRequests)
             if not ok:
                 bad += 1
-    return state, bad
+    return state, 0 if n_ops == 1 and responder_stub else bad
 
 
 def _ms_ts(ms):

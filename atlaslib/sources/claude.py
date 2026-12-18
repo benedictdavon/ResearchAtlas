@@ -222,6 +222,11 @@ def claude_first_cwd(path):
     return None
 
 
+def scoped_agent_id(owner, agent):
+    """Claude agent IDs are local to the owning session (D49)."""
+    return f"{agent}.{owner}"
+
+
 def discover(cfg, paths=None):
     """Session files and subagent files under claude_projects. paths is unused (Codex takes a file list)."""
     if "claude_projects" not in cfg["sources"]:
@@ -245,16 +250,19 @@ def discover(cfg, paths=None):
                 )
             for f in sorted(proj.glob("*/subagents/agent-*.jsonl")):
                 aid = f.name[len("agent-") : -len(".jsonl")]
+                owner = f.parent.parent.name
                 meta = read_json(f.with_name(f"agent-{aid}.meta.json"))
-                parent = meta.get("parentAgentId") or f.parent.parent.name
+                parent = meta.get("parentAgentId")
                 cands.append(
                     {
                         "source": NAME,
                         "kind": "subagent",
-                        "id": aid,
+                        "id": scoped_agent_id(owner, aid),
+                        "agent_id": aid,
+                        "owner_session_id": owner,
                         "short": aid[:8],
                         "path": f,
-                        "parent_id": parent,
+                        "parent_id": scoped_agent_id(owner, parent) if parent and parent != owner else owner,
                         "cwd": claude_first_cwd(f),
                         "meta": meta,
                     }

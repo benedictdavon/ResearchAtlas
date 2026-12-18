@@ -168,11 +168,22 @@ class ReplayTests(TempCase):
         self.assertEqual(state["requests"], [None, None, {"timestamp": 5}])
         self.assertEqual(bad, 0)
 
-    def test_stub_without_snapshot_gives_no_state_and_counts_the_op(self):
-        # Same shape as a031df31 (58 bytes): one set op, no kind 0 snapshot.
-        state, bad = self.replay([{"kind": 1, "k": ["responderUsername"], "v": "GitHub Copilot"}])
-        self.assertIsNone(state)
-        self.assertEqual(bad, 1)
+    def test_standalone_responder_metadata_is_an_empty_chat(self):
+        stub = {"kind": 1, "k": ["responderUsername"], "v": "Example responder"}
+        self.assertEqual(self.replay([stub]), (None, 0))
+        st, body = run_chat(self.tmp, [stub])
+        self.assertEqual((st["bad_ops"], st["n_req"], body), (0, 0, ""))
+
+    def test_responder_stub_exception_does_not_hide_other_operations(self):
+        stub = {"kind": 1, "k": ["responderUsername"], "v": "Example responder"}
+        for records, expected_bad in (
+            ([stub, "not JSON"], 2),
+            ([stub, stub], 2),
+            ([stub, snapshot(customTitle="not a stub")], 1),
+            ([dict(stub, v=None)], 1),
+        ):
+            with self.subTest(records=records):
+                self.assertEqual(self.replay(records)[1], expected_bad)
 
     def test_ops_before_snapshot_are_counted_and_later_snapshot_applies(self):
         state, bad = self.replay([{"kind": 1, "k": ["customTitle"], "v": "early"}, snapshot(customTitle="late")])
