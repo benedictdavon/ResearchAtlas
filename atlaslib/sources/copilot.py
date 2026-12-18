@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from atlaslib import path_text
 from atlaslib.core import (
     bullet,
     cmd_line,
@@ -162,9 +163,15 @@ def _session_start(path):
 
 
 def _folder_path(folder):
-    """Filesystem path of a workspace.json 'folder' URI (vscode-remote://host%2B.../path or file:///path)."""
+    """Filesystem path of a workspace.json 'folder' URI (vscode-remote://host%2B.../path or file:///path).
+
+    `file:` URIs are decoded once by path_text.from_uri, so `file:///c%3A/x` is `C:/x` and `file://server/share/x`
+    keeps its authority as `//server/share/x`. A remote URI's path is the remote machine's path, never a local
+    drive (D37)."""
     if not isinstance(folder, str) or not folder:
         return None
+    if folder[:5].lower() == "file:":
+        return path_text.from_uri(folder)
     return unquote(urlsplit(folder).path) or None
 
 
@@ -383,14 +390,16 @@ def replay_oplog(path):
     kind 0 = full snapshot; kind 1 = set v at key path k; kind 2 = truncate the list at k to i (if given) and
     extend it with v (null v = truncate only). Missing dict/list levels are created, so a set into an absent parent
     recovers. An op that still cannot be applied is counted and skipped: a line that is not JSON, an op before any
-    snapshot (state is still None), a list op on a non-list. A file with no snapshot returns (None, n_ops).
+    snapshot (state is still None), a list op on a non-list. A standalone responder-metadata stub has no
+    replayable content and is not an error (D50).
     """
-    state, bad = None, 0
+    state, bad, n_ops, responder_stub = None, 0, 0, False
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
+            n_ops += 1
             try:
                 op = json.loads(line)
             except json.JSONDecodeError:
@@ -400,6 +409,15 @@ def replay_oplog(path):
                 bad += 1
                 continue
             kind, k, v = op.get("kind"), op.get("k"), op.get("v")
+            if n_ops == 1:
+                responder_stub = (
+                    type(kind) is int
+                    and kind == 1
+                    and k == ["responderUsername"]
+                    and isinstance(v, str)
+                    and op.keys() == {"kind", "k", "v"}
+                    and "\ufffd" not in line
+                )
             if kind == 0 and isinstance(v, dict):
                 state = v
                 continue
@@ -411,7 +429,7 @@ def replay_oplog(path):
                     ok = _extend(state, k, v or [], op.get("i"))  # v null = truncate only (e.g. pendingRequests)
             if not ok:
                 bad += 1
-    return state, bad
+    return state, 0 if n_ops == 1 and responder_stub else bad
 
 
 def _ms_ts(ms):
@@ -428,11 +446,22 @@ def uri_path(u):
     """Absolute filesystem path of a VS Code URI (dict with path, or a file:/vscode- string); None otherwise."""
     if isinstance(u, dict):
         p = u.get("path")
+        if isinstance(p, str) and u.get("scheme", "file") == "file":
+            if u.get("authority"):
+                return path_text.from_uri("file://" + u["authority"] + p)
+            if path_text.DRIVE_RE.match(p[1:]):
+                return path_text.normalize(p[1:])  # VS Code stores a drive as /c:/...
     elif isinstance(u, str):
-        p = unquote(urlsplit(u).path) if u.startswith(("file:", "vscode-")) else u
+        if u.startswith("file:"):
+            return path_text.from_uri(u)
+        p = unquote(urlsplit(u).path) if u.startswith("vscode-") else u
     else:
         return None
-    return p if isinstance(p, str) and p.startswith("/") else None
+    if not isinstance(p, str):
+        return None
+    if p.startswith("/"):
+        return p
+    return path_text.normalize(p) if path_text.flavor(p) in (path_text.WINDOWS, path_text.UNC) else None
 
 
 def first_str(a, *keys):
@@ -828,7 +857,7 @@ def events_condense(path, rx, rx_proj, lim, body_path):
     st = new_state(rx, rx_proj, body_path, lim)
     st.update(turn=[], tools={}, reports=set(), reported=set(), sub_last={})
     try:
-        for _, rec in walk_jsonl(path):
+        for _, rec in walk_jsonl(path, st):
             if not isinstance(rec, dict):
                 continue
             ts = parse_ts(rec.get("timestamp"))

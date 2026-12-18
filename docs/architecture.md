@@ -31,6 +31,7 @@ coding agent following written prompts:
 | `refresh` | CLI | everything above + review ledger → report of what the knowledge base is missing |
 | Update | agent ([prompt](prompts/incremental-update.md)) | report → updated `knowledge/*.md`, then `mark-reviewed` → ledger |
 | `find` | CLI | knowledge, paths, sessions → ranked matches for agents |
+| `observations` (D43) | CLI | current Codex/Claude sessions → compact source-linked outcomes or transient query matches |
 
 Keeping the agent's job to reading and writing Markdown, and the CLI's job to everything that can be checked
 mechanically, means every fact in the knowledge base can be traced to a session or a file and re-verified (D1, D8).
@@ -52,6 +53,7 @@ mechanically, means every fact in the knowledge base can be traced to a session 
         ├── pathhits/<source>_<shortid>.json   # per-session path hits (D17)
         ├── paths.jsonl                        # aggregated paths with verification status
         ├── unselected.jsonl                   # cache of parsed but unselected sessions
+        ├── tool-observations.json             # bounded body-free Codex/Claude observations (D43)
         └── refresh_<YYYYMMDD>.txt             # saved refresh reports
 ```
 
@@ -98,8 +100,9 @@ source-independent. Adding a source means adding a module and one registry entry
 
 **`sessions.jsonl`**, one record per selected session: `source`, `id`, `short_id`, `kind`, `parent_id`, `cwd`,
 `start`, `end`, `title`, `n_user_msgs`, `selected_by` (`cwd`, `parent` or `mention`), `condensed_path`, `raw_path`,
-`raw_size`, `raw_mtime`, `cli_version`. Sessions without any kept text have `condensed_path: null` but still
-contribute path hits.
+`raw_size`, `raw_mtime`, `cli_version`, `fingerprint` (parser revision and extraction settings, D36), and, only
+when a T3 handoff was seen, `diagnostics` (`t3_inline`, `t3_replayed_items`, `t3_ambiguous`, `t3_unattributed`,
+`notes`; D35). Sessions without any kept text have `condensed_path: null` but still contribute path hits.
 
 **`pathhits/<source>_<shortid>.json`**: the absolute paths under `[paths].roots` found in one session, with
 mention counts. Written by `extract` so transcripts are parsed only once (D17).
@@ -108,23 +111,34 @@ mention counts. Written by `extract` so transcripts are parsed only once (D17).
 `session_ids` (newest first, capped), `kind`, and the verification fields `status` (`exists`, `missing` or
 `unreachable`), `is_dir`, `size`, `mtime`, `is_symlink`, `checked_at`, `error`.
 
+**`tool-observations.json` (D43)**: a project-scoped, atomically replaced index of recent Codex/Claude Code call
+references and small result cues. It stores no transcript body or raw source path; see [transcript-formats.md](transcript-formats.md#compact-tool-observations-d43) for the schema and limits.
+
 **`reviewed_sessions.jsonl`**, the review ledger, one row per reviewed session:
 `{"session": "<source>:<id>", "reviewed": "YYYY-MM-DD", "sha": "<12 hex>", "bytes": n, "note": "..."}`. `sha` is
 a hash of the condensed transcript, so a session that grows after review becomes pending again (D25).
 
 ## Properties
 
-- **Incremental.** `extract` reuses a session whose raw file is unchanged (size and mtime) and caches the sessions it
-  didn't select, so a refresh parses only new or changed transcripts. Unchanged Copilot mirror files keep their
-  mtimes for the same reason.
+- **Incremental.** `extract` reuses a session whose raw file is unchanged (size and mtime) and whose `fingerprint`
+  (parser revision and extraction settings) matches, and caches the sessions it didn't select the same way, so a
+  refresh parses only new or changed transcripts, and an upgrade or config change re-parses what it affects (D36).
+  Unchanged Copilot mirror files keep their mtimes for the same reason.
+- **Compact observations.** D43 rebuilds changed summary rows, reuses unchanged rows by source digest and removes
+  sessions outside the current indexed project scope. Warm update/read streams source bytes and skips JSON parsing
+  when source and provenance digests match; changed sources are parsed. Search parses bodies transiently and never
+  stores them.
 - **Safe on network mounts.** Paths are checked in a helper subprocess with a per-path timeout; after repeated
   timeouts under one mount, the rest of that mount is marked `unreachable` without waiting.
 - **Read-only outside the atlas home.** The CLI only reads transcripts and stats paths. The agent prompts forbid
   edits to research repos and data; the only external change is the pointer line in an agent's instruction file,
   added by the user ([getting-started.md](getting-started.md#5-point-your-agents-at-the-atlas)).
-- **Robust to format drift.** An unreadable or unexpected transcript produces a warning and is skipped; one bad
-  file never fails a run. Agent transcript formats are undocumented and change between versions
-  ([transcript-formats.md](transcript-formats.md)).
+- **Robust to format drift.** An unreadable or unexpected transcript produces a warning; the other sessions are
+  still processed and a previously indexed session keeps its last good output, flagged stale. The run exits 1 and
+  `refresh` reports itself incomplete instead of producing a reviewable report (D36). Agent transcript formats are
+  undocumented and change between versions ([transcript-formats.md](transcript-formats.md)).
+- **One writer per atlas home.** Each file is replaced atomically (temp file and `os.replace`), but a sequence of
+  writes is not. Do not run `extract`, `refresh` or `mark-reviewed` concurrently against one home.
 - **No circular evidence.** Sessions started in the atlas home and sessions that only tested the atlas are never
   selected, so the atlas doesn't cite its own work (D16, D20).
 - **Standard library only.** Python 3.11+, no runtime dependencies, plain Markdown and JSONL (D3, D9).

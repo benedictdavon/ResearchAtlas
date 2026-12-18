@@ -33,16 +33,28 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.12"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # export 488ee3d for rollback and evaluation self-tests
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Unit tests and demo smoke test
         run: python -m unittest discover -s tests -v
+      - name: Offline project memory self-tests
+        run: python -m unittest evaluation.project_memory.test_project_memory
+      - name: Offline memory experiment self-tests
+        run: python -m unittest discover -s evaluation/memory_experiments -t .
       - name: Install and run the CLI
+        # bash on every runner (Git Bash on Windows), so the environment assignment below is valid everywhere
+        shell: bash
         run: |
           python -m pip install .
           researchatlas --version
           RESEARCHATLAS_HOME="$RUNNER_TEMP/atlas" researchatlas init
           RESEARCHATLAS_HOME="$RUNNER_TEMP/atlas" researchatlas find anything
+          RESEARCHATLAS_HOME="$RUNNER_TEMP/atlas" researchatlas state

@@ -11,6 +11,7 @@ Run from the repository root: python -m unittest discover -s tests -v
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -22,7 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 from atlaslib.cli import main  # noqa: E402
-from atlaslib.core import clean_path, load_config, parse_ts, path_regex, scan_paths, under, work_paths  # noqa: E402
+from atlaslib.core import clean_path, load_config, parse_ts, path_regex, read_jsonl, scan_paths, under, work_paths  # noqa: E402
 from atlaslib.extract import discover_candidates, select_candidates  # noqa: E402
 from atlaslib.refresh import atlas_feedback, cited_paths, expand_cited  # noqa: E402
 from atlaslib.review import condensed_digest, load_ledger, parse_report, pending_sessions, session_key  # noqa: E402
@@ -123,7 +124,9 @@ class TempAtlasCase(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
-        self.tmp = Path(td.name)
+        # Canonical spelling: macOS temp lives under the /var -> /private/var symlink and Windows runners use 8.3
+        # names (RUNNER~1). Source-root checks refuse redirected roots by design (D42), so fixtures use the real path.
+        self.tmp = Path(td.name).resolve()
         self.cfg, self.cfg_path = make_config(self.tmp)
         self.rx = path_regex(self.cfg["paths"]["roots"])
         self.rx_proj = path_regex(self.cfg["project"]["roots"])
@@ -542,7 +545,7 @@ class CodexClassTests(unittest.TestCase):
 
 
 class ClaudeUserTextTests(TempAtlasCase):
-    def test_only_human_string_content_counts_as_user(self):
+    def test_human_strings_and_text_blocks_count_as_user(self):
         records = [
             cl_user("Where is the pilot data?"),
             cl_user("NO_ORIGIN_STR_TEXT", origin=None),
@@ -551,10 +554,10 @@ class ClaudeUserTextTests(TempAtlasCase):
             cl_text("ok", stop="end_turn"),
         ]
         _, body = self.condense_claude(records)
-        self.assertEqual(labels(body), ["USER", "AGENT (final)"])
+        self.assertEqual(labels(body), ["USER", "USER", "AGENT (final)"])
         self.assertIn("Where is the pilot data?", body)
         self.assertNotIn("NO_ORIGIN_STR_TEXT", body)
-        self.assertNotIn("LIST_CONTENT_TEXT", body)
+        self.assertEqual(body.count("LIST_CONTENT_TEXT"), 1)
 
     def test_task_notification_and_peer_origins_are_dropped(self):
         records = [
@@ -832,11 +835,42 @@ class SelectionTests(TempAtlasCase):
         cands, guardians = discover_candidates(self.cfg, [])
         self.assertEqual(guardians, 0)
         by_id = {c["id"]: c for c in cands}
+        parent = f"aaa111.{sid}"
+        child = f"bbb222.{sid}"
         self.assertEqual(by_id[sid]["kind"], "root")
-        self.assertEqual(by_id["aaa111"]["parent_id"], sid)
-        self.assertEqual(by_id["aaa111"]["kind"], "subagent")
-        self.assertEqual(by_id["bbb222"]["parent_id"], "aaa111")
+        self.assertEqual(by_id[parent]["parent_id"], sid)
+        self.assertEqual(by_id[parent]["kind"], "subagent")
+        self.assertEqual(by_id[child]["parent_id"], parent)
         self.assertEqual(by_id[sid]["cwd"], ROOT_DP)
+
+    def test_parent_scope_preserves_both_subagents_but_does_not_cross_selection(self):
+        proj = self.tmp / "claude" / "projects" / "-home-user-research-demo_project"
+        owners = (CL_A, CL_B)
+        for owner, cwd in zip(owners, (ROOT_DP, OTHER_CWD), strict=True):
+            dump_jsonl(proj / f"{owner}.jsonl", [cl_user("root", cwd=cwd)])
+            agents = proj / owner / "subagents"
+            dump_jsonl(agents / "agent-a12345678.jsonl", [cl_user("same task", cwd=OTHER_CWD, origin=None)])
+            dump_jsonl(agents / "agent-b12345678.jsonl", [cl_user(f"child {owner}", cwd=OTHER_CWD, origin=None)])
+            (agents / "agent-b12345678.meta.json").write_text(
+                json.dumps({"parentAgentId": "a12345678"}), encoding="utf-8"
+            )
+        candidates, _ = discover_candidates(self.cfg, [])
+        self.assertEqual(
+            select_candidates(candidates, self.cfg),
+            {
+                ("claude", CL_A): "cwd",
+                ("claude", f"a12345678.{CL_A}"): "parent",
+                ("claude", f"b12345678.{CL_A}"): "parent",
+            },
+        )
+        dump_jsonl(proj / f"{CL_B}.jsonl", [cl_user("now selected", cwd=ROOT_DP)])
+        self.assertEqual(main(["--config", str(self.cfg_path), "refresh", "--no-verify-cited"]), 0)
+        rows = list(read_jsonl(work_paths(self.cfg)["sessions_index"]))
+        agents = [r for r in rows if r["kind"] == "subagent"]
+        self.assertEqual(
+            {r["id"] for r in agents}, {f"{aid}.{owner}" for aid in ("a12345678", "b12345678") for owner in owners}
+        )
+        self.assertEqual(len({r["condensed_path"] for r in agents}), 4)
 
 
 # ---------------------------------------------------------------------------
@@ -1154,6 +1188,65 @@ class ReviewLedgerTests(TempAtlasCase):
         self.assertEqual(len(new), 4)
         self.assertEqual(changed, [])
 
+    def test_review_matches_uniform_line_endings_in_legacy_digest(self):
+        rec = self.rows[2]
+        Path(rec["condensed_path"]).write_bytes(b"one\r\ntwo\rthree\n")
+        for ending in (b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                reviewed = ending.join((b"one", b"two", b"three", b""))
+                row = {"sha": hashlib.sha256(reviewed).hexdigest()[:12], "bytes": len(reviewed)}
+                self.assertEqual(pending_sessions([rec], {session_key(rec): row}), ([], []))
+
+    def test_line_ending_compatibility_does_not_hide_body_changes(self):
+        rec = self.rows[2]
+        reviewed = b"one\ntwo\nthree\n"
+        row = {"sha": hashlib.sha256(reviewed).hexdigest()[:12], "bytes": len(reviewed)}
+        for current in (b"one\r\n two\rthree\n", b"one\r\ntwo\r\rthree\n", b"one\r\ntwo\rthree"):
+            with self.subTest(current=current):
+                Path(rec["condensed_path"]).write_bytes(current)
+                new, changed = pending_sessions([rec], {session_key(rec): row})
+                self.assertEqual(new, [])
+                self.assertEqual(changed, [(rec, hashlib.sha256(current).hexdigest()[:12], len(current), row)])
+
+    def test_legacy_subagent_review_requires_a_unique_matching_digest(self):
+        aid = "abcdef1234"
+        rows = []
+        for owner in (CL_A, CL_B):
+            sid = f"{aid}.{owner}"
+            row = self.session("claude", owner, "unused")
+            short = sid
+            file = self.sdir / f"claude_{short}.md"
+            file.write_bytes(
+                f"# claude:{short} — task\n- kind: subagent\n- id: {sid} · parent: {owner}\nbody\rend\n".encode()
+            )
+            row.update(
+                id=sid,
+                short_id=short,
+                kind="subagent",
+                agent_id=aid,
+                owner_session_id=owner,
+                parent_id=owner,
+                condensed_path=str(file),
+            )
+            rows.append(row)
+        legacy = f"# claude:{aid[:8]} — task\r\n- kind: subagent\r\n- id: {aid} · parent: {CL_A}\r\nbody\r\nend\r\n"
+        digest = hashlib.sha256(legacy.encode()).hexdigest()[:12]
+        ledger = {f"claude:{aid}": {"sha": digest, "bytes": len(legacy.encode())}}
+        unresolved = []
+        new, changed = pending_sessions(rows, ledger, unresolved_legacy=unresolved)
+        self.assertEqual([r["id"] for r, *_ in new], [rows[1]["id"]])
+        self.assertEqual((changed, unresolved), ([], []))
+        self.assertEqual(list(ledger), [f"claude:{aid}"])
+
+        new, changed = pending_sessions([*rows, rows[0]], ledger, unresolved_legacy=unresolved)
+        self.assertEqual(len(new), 3)
+        self.assertEqual((changed, unresolved), ([], [f"claude:{aid}"]))
+
+        unresolved.clear()
+        new, changed = pending_sessions(rows[1:], ledger, unresolved_legacy=unresolved)
+        self.assertEqual(len(new), 1)
+        self.assertEqual((changed, unresolved), ([], [f"claude:{aid}"]))
+
     def test_marked_session_is_no_longer_pending_until_its_text_changes(self):
         rc, _, _ = self.mark("copilot:7f3b", "--note", "merged")
         self.assertEqual(rc, 0)
@@ -1355,6 +1448,190 @@ class FindTests(TempAtlasCase):
         self.assertIn("No match for '0230 rowing' in the atlas.", out)
         self.assertIn("Don't guess a path", out)
         self.assertNotIn("==", out)
+
+
+class FindModesTests(FindTests):
+    """--per-session and --ranked (D30). The inherited FindTests rerun unchanged and pin the default output."""
+
+    SESSION = (
+        "# codex:01a1619b-8270 — Pilot import check\n- kind: root\n\n"
+        "### 2026-10-10 10:00 USER\nWhere is the October pilot data?\n\n"
+        "### 2026-10-10 10:01 AGENT (final)\nOctober pilot data is in EXP.\n\n"
+        "### 2026-10-10 10:02 USER\nThe sensor clock drifted during the pilot.\n"
+    )
+
+    def write_session(self, name, text):
+        sdir = self.cfg["project"]["work_dir"] / "sessions"
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / name).write_text(text, encoding="utf-8")
+        return sdir
+
+    def test_default_shows_one_line_per_session(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        _, out = self.run_find("pilot")
+        # The header block before the first `### ` heading counts as a message (its title repeats the first
+        # user message), so three messages plus the header match.
+        self.assertIn("[4 msg]", out)
+        self.assertEqual(out.count("codex_01a1619b-8270.md:"), 1)
+
+    def test_per_session_shows_several_messages_best_first(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        _, out = self.run_find("october", "pilot", "--per-session", "2")
+        self.assertEqual(out.count("codex_01a1619b-8270.md:"), 2)
+        self.assertLess(out.index("md:5  Where is"), out.index("md:8  October pilot"))
+        self.assertNotIn("md:11", out)  # the third message lacks "october"; the all-words rule still applies
+
+    def test_new_modes_do_not_count_the_header_block_as_a_message(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        _, out = self.run_find("pilot", "--per-session", "5")
+        self.assertIn("[3 msg]", out)
+        self.assertNotIn("md:1 ", out)
+        _, out = self.run_find("pilot", "--ranked", "--per-session", "5")
+        self.assertIn("[3 msg]", out)
+        self.assertNotIn("md:1 ", out)
+
+    def test_per_session_below_one_is_rejected(self):
+        rc, _ = self.run_find("pilot", "--per-session", "0")
+        self.assertEqual(rc, 2)
+
+    def test_ranked_drops_the_all_words_rule_for_sessions(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        rc, out = self.run_find("pilot", "drifted")
+        self.assertIn("md:11", out)  # the only message with both words matches without --ranked
+        _, out = self.run_find("sensor", "october", "--ranked", "--per-session", "3")
+        self.assertEqual(rc, 0)
+        self.assertIn("BM25", out)
+        self.assertIn("md:5", out)  # "october" only
+        self.assertIn("md:11", out)  # "sensor" only
+        _, out = self.run_find("sensor", "october")
+        self.assertIn("No match", out)
+
+    def test_ranked_prefers_the_rarer_term(self):
+        filler = "".join(f"### 2026-10-1{i} 10:00 USER\nthe pilot run {i}\n\n" for i in range(5))
+        self.write_session("codex_aaaaaaaa-0001.md", "# codex:aaaaaaaa-0001 — runs\n\n" + filler)
+        self.write_session(
+            "codex_bbbbbbbb-0002.md", "# codex:bbbbbbbb-0002 — fern\n\n### 2026-10-20 10:00 USER\nfern accepted\n"
+        )
+        _, out = self.run_find("pilot", "fern", "--ranked")
+        self.assertLess(out.index("bbbbbbbb-0002"), out.index("aaaaaaaa-0001"))
+
+    def test_ranked_stopword_only_query_still_searches(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        _, out = self.run_find("where", "is", "--ranked")
+        self.assertIn("md:5  Where is the October pilot data?", out)
+
+    def test_ranked_finds_identifier_parts_split_on_underscores(self):
+        self.write_session(
+            "codex_cccccccc-0003.md",
+            "# codex:cccccccc-0003 — export\n\n### 2026-10-10 10:00 AGENT (final)\nSaved rec_export_0920.npy\n",
+        )
+        _, out = self.run_find("rec_export_0920", "--ranked")
+        self.assertIn("codex_cccccccc-0003.md:4  Saved rec_export_0920.npy", out)
+
+    def test_ranked_knowledge_matches_partial_sections_best_first(self):
+        self.write_knowledge("a.md", "## Fern trial\nfern accepted\n\n## Sensor\nsensor drift noted\n")
+        _, out = self.run_find("fern", "drift", "--ranked")
+        self.assertIn("a.md:1  Fern trial", out)
+        self.assertIn("a.md:4  Sensor", out)
+        _, out = self.run_find("fern", "drift")
+        self.assertIn("No match", out)
+
+    def test_word_matching_only_across_a_line_break_is_no_hit_not_a_crash(self):
+        session = "# codex:dddddddd-0004 — t\n\n### 2026-10-10 10:00 USER\nfoo\nbar\n"
+        self.write_session("codex_dddddddd-0004.md", session)
+        for flags in ([], ["--per-session", "2"]):
+            rc, out = self.run_find("foobar", *flags)
+            self.assertEqual(rc, 0)
+            self.assertIn("No match", out)
+
+    def test_ranked_full_match_below_the_shown_messages_still_counts(self):
+        filler = "".join(f"### 2026-10-1{i} 10:00 USER\nfern fern fern note {i}\n\n" for i in range(3))
+        full = "### 2026-10-19 10:00 USER\nfern and drift together\n"
+        self.write_session("codex_eeeeeeee-0005.md", "# codex:eeeeeeee-0005 — t\n\n" + filler + full)
+        _, out = self.run_find("fern", "drift", "--ranked", "--per-session", "1")
+        self.assertNotIn("No single section", out)
+
+    # D32: ranked mode accepts partial matches, so its output must say when a query word occurs nowhere.
+
+    def test_ranked_names_a_word_the_atlas_never_contains(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        _, out = self.run_find("april", "pilot", "--ranked")
+        self.assertTrue(out.startswith("Not in the atlas: april (no knowledge section"), out)
+        self.assertIn("Don't guess a path", out)
+        self.assertIn("md:5  Where is the October pilot data?  [lacks: april]", out)
+        _, out = self.run_find("april", "pilot")
+        self.assertIn("No match", out)  # the default mode is unchanged
+
+    def test_ranked_full_match_has_no_warning_or_label(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        _, out = self.run_find("october", "pilot", "--ranked", "--per-session", "3")
+        self.assertNotIn("Not in the atlas", out)
+        self.assertNotIn("No single", out)
+        self.assertIn("md:5  Where is the October pilot data?\n", out)
+        self.assertIn("md:11  The sensor clock drifted during the pilot.  [lacks: october]", out)
+
+    def test_ranked_says_when_no_single_result_holds_every_word(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        self.write_knowledge("a.md", "## Fern trial\nfern accepted\n")
+        _, out = self.run_find("fern", "sensor", "--ranked")
+        self.assertTrue(out.startswith("No single section, path or message contains all of: fern, sensor."), out)
+        self.assertIn("a.md:1  Fern trial  [lacks: sensor]", out)
+        self.assertIn("[lacks: fern]", out)
+
+    def test_ranked_counts_a_word_found_only_in_paths(self):
+        self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        dump_jsonl(work_paths(self.cfg)["paths"], [{"path": "/x/archive_drive", "status": "exists", "n_sessions": 1}])
+        _, out = self.run_find("archive", "pilot", "--ranked")
+        self.assertNotIn("Not in the atlas", out)
+        self.assertIn("No single section, path or message contains all of: archive, pilot.", out)
+
+    def test_coverage_stats_do_not_change_ranked_results(self):
+        from atlaslib.find import rank_knowledge, search_sessions
+
+        sdir = self.write_session("codex_01a1619b-8270.md", self.SESSION)
+        self.write_knowledge("a.md", "## Fern trial\nfern accepted\n\n## Pilot\npilot drift\n")
+        kdir, home = self.cfg["project"]["knowledge_dir"], self.cfg["home"]
+        for words in (["pilot"], ["april", "pilot"], ["fern", "sensor", "october"]):
+            stats = {}
+            self.assertEqual(rank_knowledge(kdir, words, home), rank_knowledge(kdir, words, home, stats))
+            self.assertEqual(
+                search_sessions(sdir, words, home, ranked=True, per_session=3),
+                search_sessions(sdir, words, home, ranked=True, per_session=3, stats=stats),
+            )
+            self.assertTrue(stats["vocabulary"] <= set(words))
+
+    def test_ranked_paths_still_need_every_word(self):
+        dump_jsonl(work_paths(self.cfg)["paths"], [{"path": "/x/sensor_a", "status": "exists", "n_sessions": 1}])
+        _, out = self.run_find("sensor", "pilot", "--ranked")
+        self.assertNotIn("/x/sensor_a", out)
+        _, out = self.run_find("sensor", "--ranked")
+        self.assertIn("/x/sensor_a", out)
+
+
+class SearchSessionsTests(unittest.TestCase):
+    def test_unranked_single_hit_reproduces_find_sessions_when_the_header_does_not_match(self):
+        # The CLI default still calls find_sessions; search_sessions differs only by skipping the header block.
+        from atlaslib.find import find_sessions, search_sessions
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = Path(tmp)
+            neutral = FindModesTests.SESSION.replace("Pilot import check", "check")
+            (sdir / "codex_01a1619b-8270.md").write_text(neutral, encoding="utf-8")
+            (sdir / "codex_02.md").write_text("# t\n### 2026 USER\npilot pilot\n### 2026 USER\npilot\n", "utf-8")
+            for words in (["pilot"], ["october", "pilot"], ["zzz"], ["the"]):
+                legacy = find_sessions(sdir, words, sdir)
+                new = [
+                    (k, r, t, n, (lines[0][1], lines[0][2])) for k, r, t, n, lines in search_sessions(sdir, words, sdir)
+                ]
+                self.assertEqual(legacy, new)
+
+    def test_bm25_scores_absent_terms_zero_and_saturates_repeats(self):
+        from atlaslib.find import BM25
+
+        index = BM25([["fern"], ["fern"] * 50, ["sensor"]])
+        self.assertEqual(index.score(2, ["fern"]), 0)
+        self.assertGreater(index.score(1, ["fern"]), index.score(0, ["fern"]) * 0.5)
+        self.assertLess(index.score(1, ["fern"]), index.score(0, ["fern"]) * (1.2 + 1))
 
 
 if __name__ == "__main__":

@@ -2,10 +2,13 @@
 
 import json
 import os
+import posixpath
 import re
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
+
+from atlaslib import path_text
 
 SOURCE_DIR = Path(__file__).resolve().parent.parent
 HOME_ENV = "RESEARCHATLAS_HOME"
@@ -41,6 +44,8 @@ def _expand_paths(cfg):
         cop["chat_dirs"] = [{k: _expand(v) for k, v in d.items()} for d in cop.get("chat_dirs") or []]
         cop["workspace_cwd"] = {k: _expand(v) for k, v in (cop.get("workspace_cwd") or {}).items()}
     proj = cfg["project"]
+    if not isinstance(proj.get("include_mentions", True), bool):
+        raise ConfigError("project.include_mentions must be true or false")
     for key in ("roots", "cwd_also", "exclude_cwd"):
         if key in proj:
             proj[key] = [_expand(v) for v in proj[key]]
@@ -109,23 +114,42 @@ def write_jsonl(path, rows):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         for row in rows:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
 
 
-def walk_jsonl(path):
-    """Yield (line_no, record) for each parseable line; skip malformed or partial lines."""
+def strip_nul_padding(line):
+    """Remove NUL bytes that precede a record (D52). An interrupted write can leave a zero-filled block in front of
+    the next complete record. Returns (line, padded). Only leading NULs are removed: a line that is all NULs, or
+    whose remainder is not a complete record, still counts as malformed."""
+    nul = b"\x00" if isinstance(line, bytes) else "\x00"
+    if not line.startswith(nul):
+        return line, False
+    return line.lstrip(nul), True
+
+
+def walk_jsonl(path, state=None):
+    """Yield (line_no, record) for each parseable line; skip malformed or partial lines. A complete record behind
+    leading NUL padding is recovered and counted as `nul_padded` (D52)."""
     with open(path, encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh, 1):
+            complete = line.endswith("\n")
+            line, padded = strip_nul_padding(line.strip())
             line = line.strip()
-            if not line:
+            if not line and not padded:
                 continue
             try:
-                yield n, json.loads(line)
+                record = json.loads(line)
             except json.JSONDecodeError:
+                if state is not None:
+                    key = "bad_records" if complete else "partial_tail"
+                    state[key] = state.get(key, 0) + 1
                 continue
+            if padded and state is not None:
+                state["nul_padded"] = state.get("nul_padded", 0) + 1
+            yield n, record
 
 
 def read_json(path):
@@ -200,10 +224,95 @@ PATH_KINDS = [
 _KIND_BY_EXT = {ext: kind for kind, exts in PATH_KINDS for ext in exts.split()}
 
 
-def path_regex(roots):
-    """Compiled regex matching absolute paths under any of the roots (D17)."""
+def _posix_regex(roots):
     alts = "|".join(re.escape(r.rstrip("/")) for r in sorted(roots, key=len, reverse=True))
     return re.compile(PATH_RE_TMPL.replace("{root}", "(?:" + alts + ")"))
+
+
+# Windows and UNC paths (D37). A separator is a run of `\` and `/` (one slash, or backslashes escaped once or more);
+# nothing else in an escape is a separator. Unquoted names stop at whitespace and at the POSIX stop characters (a ':'
+# after the drive is never part of a Windows name, so "file.py:12:" suffixes end the path). A path in double or single
+# quotes runs to the matching quote, so names with spaces survive and the next shell argument is never taken.
+# Every repetition is a maximal separator run followed by at least one name character, so a run of backslashes can be
+# split only one way: matching stays linear even when a quote never closes (a backtracking blow-up was found in review).
+WIN_SEP = r"[\\/]+"
+WIN_STOP = "\\s\"'`<>|,;:{}\\[\\]*?$\\\\/"
+WIN_NAME = r"(?:[^" + WIN_STOP + r"()]|\([^" + WIN_STOP + r"()]*\))"
+WIN_START = r"(?:(?<![\w.\-/\\:])|(?<=\\[ntr]))"
+FILE_URI_RE = re.compile(r"file://[^\s\"'`<>|]+")
+
+
+def _win_root_pattern(root):
+    """Regex for one Windows or UNC root as it may be spelled in text: either slash, JSON-escaped backslashes, any
+    letter case."""
+    disp = path_text.normalize(root).rstrip("/")
+    if path_text.flavor(root) == path_text.UNC:
+        head, comps = r"[\\/]{2,}", disp[2:].split("/")
+        body = WIN_SEP.join(re.escape(c) for c in comps)
+        return "(?i:" + head + body + ")"
+    comps = [c for c in disp.split("/")[1:] if c]
+    return "(?i:" + re.escape(disp[:2]) + "".join(WIN_SEP + re.escape(c) for c in comps) + ")"
+
+
+class _Hit:
+    """Match-like result of PathPattern (only group(0) is used)."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def group(self, n=0):
+        return self.text
+
+
+class PathPattern:
+    """Path matcher for configs with Windows or UNC roots (D37): the legacy regex for the POSIX roots, a Windows
+    grammar for the others, and decoded `file:` URIs that fall under a Windows or UNC root. Offers the two methods
+    callers use on a compiled regex: finditer() and search()."""
+
+    def __init__(self, roots):
+        posix = [r for r in roots if path_text.flavor(r) == path_text.POSIX]
+        win = [r for r in roots if path_text.flavor(r) in (path_text.WINDOWS, path_text.UNC)]
+        self.posix = _posix_regex(posix) if posix else None
+        self.win_keys = [path_text.key(r) for r in win]
+        alts = "|".join(_win_root_pattern(r) for r in sorted(win, key=len, reverse=True))
+        root = "(?:" + alts + ")"
+        tail = r"(?=[\\/]|[^\w.\-]|$)"
+        quoted = [
+            r"(?<=" + q + r")" + root + r"(?:" + WIN_SEP + r"[^" + q + r"\r\n<>|*?:\\/]+)*" + r"[\\/]*(?=" + q + r")"
+            for q in ('"', "'")
+        ]
+        unquoted = WIN_START + root + tail + r"(?:" + WIN_SEP + WIN_NAME + r"+)*" + r"[\\/]*"
+        self.win = re.compile("|".join(quoted + [unquoted]))
+
+    def finditer(self, text):
+        if self.posix is not None:
+            yield from self.posix.finditer(text)
+        yield from self.win.finditer(text)
+        if "file:" in text:
+            for m in FILE_URI_RE.finditer(text):
+                p = path_text.from_uri(m.group(0).rstrip(".,;:)'\""))
+                if p and path_text.flavor(p) != path_text.POSIX and path_text.under(p, self.win_roots()):
+                    yield _Hit(p)
+
+    def win_roots(self):
+        return [k[1] for k in self.win_keys]
+
+    def search(self, text):
+        return next(iter(self.finditer(text)), None)
+
+
+NEVER_RE = re.compile(r"(?!)")
+
+
+def path_regex(roots):
+    """Matcher for absolute paths under any of the roots (D17). With POSIX roots only it is the compiled legacy regex,
+    unchanged; with a Windows or UNC root it is a PathPattern (D37). No roots match nothing."""
+    usable = [r for r in roots if path_text.flavor(r)]
+    if not usable:
+        return NEVER_RE
+    if all(path_text.flavor(r) == path_text.POSIX for r in usable):
+        return _posix_regex(usable)
+    return PathPattern(usable)
 
 
 # grep -n context lines glue "-<line>-<text>" onto a file name, e.g. ".../loader.py-52-#". The part before the
@@ -213,15 +322,25 @@ GREP_CONTEXT_RE = re.compile(r"^(.*?\.[A-Za-z0-9]{1,8})-\d+-.*$")
 
 
 def clean_path(raw):
-    """Strip trailing punctuation, normalize; None if empty or over 400 chars."""
+    """Strip trailing punctuation, normalize by the path's own flavor (D37); None if empty or over 400 chars.
+
+    POSIX text is normalized with posixpath on every host (it used to go through the host's os.path, which turned
+    `/mnt/x` into `\\mnt\\x` on Windows). Windows and UNC text gets its display form (`C:/dir/file`)."""
     p = raw
     m = GREP_CONTEXT_RE.match(raw)
     if m and m.group(1)[m.group(1).rfind(".") :].lower() in _KIND_BY_EXT:
         p = m.group(1)
+    if path_text.flavor(p) in (path_text.WINDOWS, path_text.UNC):
+        p = p.rstrip(".:'\\/")
+        if re.fullmatch(r"[A-Za-z]:", p):
+            p += "/"
+        if not p or len(p) > 400:
+            return None
+        return path_text.normalize(p)
     p = p.rstrip(".:'/")
     if not p or len(p) > 400:
         return None
-    return os.path.normpath(p)
+    return posixpath.normpath(p)
 
 
 def scan_paths(text, rx, hits):
@@ -248,8 +367,27 @@ def scan_obj(obj, rx, hits):
 
 
 def under(path, prefixes):
-    """True if path equals or lies under one of the prefixes."""
-    return bool(path) and any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
+    """True if path equals or lies under one of the prefixes, by flavor-aware comparison keys on component
+    boundaries (D37). Relative or malformed paths are never under anything; POSIX keeps exact-case comparison."""
+    return bool(path) and path_text.under(path, prefixes)
+
+
+class ProjectMatcher:
+    """A lexical root prefix alone cannot select an entire transcript (D39)."""
+
+    def __init__(self, roots):
+        self.roots = roots
+        self.pattern = path_regex(roots)
+
+    def search(self, text):
+        # Decode file URIs once. A raw prefix in an encoded ../ path must not count.
+        if "file://" in text:
+            if any(
+                under(path_text.from_uri(m.group().rstrip(".,;:)'\"")), self.roots) for m in FILE_URI_RE.finditer(text)
+            ):
+                return True
+            text = FILE_URI_RE.sub(" ", text)
+        return any(under(m.group(0), self.roots) for m in self.pattern.finditer(text))
 
 
 def new_state(rx, rx_proj, body_path, lim):
@@ -258,7 +396,7 @@ def new_state(rx, rx_proj, body_path, lim):
         "rx": rx,
         "rx_proj": rx_proj,
         "lim": lim,
-        "fh": open(body_path, "w", encoding="utf-8"),
+        "fh": open(body_path, "w", encoding="utf-8", newline="\n"),
         "hits": {},
         "n_text": 0,
         "n_user": 0,
@@ -273,6 +411,9 @@ def new_state(rx, rx_proj, body_path, lim):
         "title": None,
         "cli": None,
         "cwd": None,
+        # T3 context handoffs (sources/handoff.py, D35): counts and up to 3 bounded notes for the session index.
+        "t3": {"inline": 0, "replayed": 0, "ambiguous": 0, "unattributed": 0, "notes": []},
+        "replay_seq": None,  # Codex native injection: historical items still expected after a context item
     }
 
 
@@ -285,15 +426,17 @@ def note_ts(st, ts):
     st["last_ts"] = ts
 
 
-def heading(st, label, ts, text, limit, counts=True):
-    """Write one '### <ts> <label>' section with truncated text. Scans full text for paths."""
+def heading(st, label, ts, text, limit, counts=True, scan=True):
+    """Write one '### <ts> <label>' section with truncated text. Scans full text for paths unless scan=False
+    (an unverified lead must not add path hits or select the session by mention)."""
     text = (text or "").strip()
     if not text:
         return
     ts = ts or st["last_ts"]
-    scan_paths(text, st["rx"], st["hits"])
-    if st["rx_proj"].search(text):
-        st["mention"] = True
+    if scan:
+        scan_paths(text, st["rx"], st["hits"])
+        if st["rx_proj"].search(text):
+            st["mention"] = True
     if st["wrote"]:
         st["fh"].write("\n")
     stamp = ts.strftime("%Y-%m-%d %H:%M") if ts else "----"

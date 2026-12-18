@@ -23,6 +23,7 @@ from atlaslib.core import (
     truncate,
     walk_jsonl,
 )
+from atlaslib.sources import handoff
 
 NAME = "codex"
 INJECTED_CODEX = (
@@ -187,6 +188,37 @@ def codex_custom_bullets(st, ts, name, raw, lim):
         bullet(st, ts, f"tool: {name}")
 
 
+def codex_replay(st, h, role, text):
+    """Native T3 history injection (D35): a context item announces N historical items, which follow as separate user
+    or assistant messages. Returns True when the message is replay or ambiguous and must not be written.
+
+    The sequence ends after the declared count, on the first unrelated message (which is then parsed normally) or on
+    an invalid item. A historical item outside a sequence, a short sequence and a context item with another role
+    are ambiguous. An ordinary message is never skipped because it starts with a bracket."""
+    if h.outcome == handoff.REPLAY and h.role:
+        if st["replay_seq"] and h.role == role:
+            st["t3"]["replayed"] += 1
+            st["replay_seq"] -= 1
+            st["replay_seq"] = st["replay_seq"] or None
+            return True
+        handoff.note(st, "ambiguous", f"historical {h.role} item outside a T3 context sequence", text)
+        st["replay_seq"] = None
+        return True
+    if st["replay_seq"]:
+        handoff.note(st, "ambiguous", f"T3 context declared more items; {st['replay_seq']} missing")
+        st["replay_seq"] = None
+    if h.outcome == handoff.REPLAY:
+        if role != "user":
+            handoff.note(st, "ambiguous", "T3 context item with a non-user role", text)
+            return True
+        st["replay_seq"] = h.items or None
+        return True
+    if h.outcome == handoff.AMBIGUOUS:
+        handoff.note(st, "ambiguous", h.reason, text)
+        return True
+    return False
+
+
 def codex_message(st, ts, pl, lim):
     """response_item message: user parts (filtered), assistant text (commentary or final)."""
     role = pl.get("role")
@@ -195,7 +227,15 @@ def codex_message(st, ts, pl, lim):
         for c in parts:
             if c.get("type") != "input_text" or not c.get("text"):
                 continue
-            got = codex_user_part(c["text"], lim)
+            text = c["text"]
+            h = handoff.classify_text(text)
+            if codex_replay(st, h, "user", text):
+                continue
+            if h.outcome == handoff.INLINE:
+                handoff.note(st, "inline", h.reason)
+                st["t3"]["replayed"] += h.items
+                text = h.live
+            got = codex_user_part(text, lim)
             if not got:
                 continue
             label, text = got
@@ -207,6 +247,13 @@ def codex_message(st, ts, pl, lim):
     elif role == "assistant":
         text = "\n".join(c.get("text", "") for c in parts if c.get("text"))
         if not text.strip():
+            return
+        # Only a rendered historical item can be replay here; any other assistant text is ordinary (and ends a
+        # pending replay sequence).
+        h = handoff.classify_text(text)
+        if not (h.outcome == handoff.REPLAY and h.role):
+            h = handoff.Handoff(handoff.ORDINARY, live=text)
+        if codex_replay(st, h, "assistant", text):
             return
         final = pl.get("phase") == "final_answer"
         st["agent_texts"].append(text)
@@ -288,7 +335,7 @@ def codex_condense(path, kind, parent_path, first_meta, rx, rx_proj, lim, body_p
     if kind == "fork" and start_ord is None:
         parent_hashes = payload_hashes(parent_path) if parent_path else set()
     try:
-        for _, rec in walk_jsonl(path):
+        for _, rec in walk_jsonl(path, st):
             if start_ord is not None and isinstance(rec.get("ordinal"), int) and rec["ordinal"] < start_ord:
                 continue
             pl = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}

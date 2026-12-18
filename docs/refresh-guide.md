@@ -78,6 +78,10 @@ and saves the report. It never marks anything as done: sessions stay listed unti
   first.
 - **Cited paths no longer OK**: data the atlas points to that has moved or been deleted. These must be fixed.
 - **New paths not yet in knowledge/**: candidates to add if they matter (most don't).
+- **Transcript diagnostics**: sessions where a T3 Code handoff could not be attributed (D35). Their replayed
+  history was not indexed. Open the raw transcript (`raw:` in the condensed header, or `raw_path` in
+  `sessions.jsonl`) if the session matters; never copy replayed history into the knowledge as a new decision. These
+  are listed on every refresh until the transcript changes.
 
 If there are no new sessions and no broken paths, stop here.
 
@@ -118,11 +122,26 @@ git add projects/ docs/ && git commit -m "Refresh: <topics> (<N> sessions, <date
 |---|---|
 | A cited path is reported missing | Find where it moved (new sessions, `timeout 10 ls`), then fix it or mark it `✗ <date>` in the knowledge file. Never "fix" the data itself |
 | `refresh` hangs | A network mount is unresponsive. Interrupt and retry later. Path checks have timeouts, but listing a dead mount can still stall |
+| `INCOMPLETE refresh` | A transcript failed to parse (warning on stderr). Its last good output is kept and flagged stale. Fix the cause (or add the id to `exclude_ids`), run `refresh` again and review from that report |
 | `atlaslib/` was edited | Run `python -m unittest discover -s tests` |
 | A session shouldn't be in the atlas (a test, a probe) | Add its id prefix to `[project].exclude_ids` in `config.toml` (D20) and re-run step 1 |
+| After an upgrade, many sessions are re-parsed | Expected once when the parser revision or extraction settings change (D36). Unchanged output keeps its review; only sessions whose condensed text changed become "changed since review" |
 | Every session shows as "changed" | Condensed transcripts were regenerated (e.g. after an extractor change), so all hashes moved. Check a few diffs, then re-baseline with `mark-reviewed --report` |
 | A session you skipped keeps reappearing | Mark it with a note: `mark-reviewed --report <report> <id> --note "no research content"` |
 | `import-copilot` refuses the archive | Check that `chat_storage` is `work/copilot_import/workspaceStorage` (relative to the atlas home) and that the workspace folder lies under `[project].roots` / `cwd_also` |
+
+## Upgrading and rolling back
+
+1. Before upgrading, commit or copy the atlas home (`config.toml`, `projects/`). `work/` can be regenerated.
+2. After the upgrade, run `refresh` once. Sessions affected by a parser or settings change are re-parsed (D36);
+   one whose condensed text is unchanged keeps its review, and only changed text becomes "changed since review".
+   Review those as usual; nothing is marked reviewed automatically.
+3. To roll back, reinstall the previous release and point it at the copy from step 1 (or check out the committed
+   `projects/`). Never run two versions against one home at the same time. Keep any knowledge edits made in between
+   and reconcile them by hand.
+
+`tests/test_cache.py` rehearses this with synthetic data, including the prior release answering `find` from the
+untouched copy.
 
 ## How often
 
