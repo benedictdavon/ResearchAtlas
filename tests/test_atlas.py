@@ -124,7 +124,9 @@ class TempAtlasCase(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
-        self.tmp = Path(td.name)
+        # Canonical spelling: macOS temp lives under the /var -> /private/var symlink and Windows runners use 8.3
+        # names (RUNNER~1). Source-root checks refuse redirected roots by design (D42), so fixtures use the real path.
+        self.tmp = Path(td.name).resolve()
         self.cfg, self.cfg_path = make_config(self.tmp)
         self.rx = path_regex(self.cfg["paths"]["roots"])
         self.rx_proj = path_regex(self.cfg["project"]["roots"])

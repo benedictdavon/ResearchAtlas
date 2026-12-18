@@ -263,7 +263,7 @@ class TemporalApiTests(unittest.TestCase):
 
     def test_malformed_json_fails_cleanly_even_before_cutoff_filtering(self):
         with tempfile.TemporaryDirectory() as directory:
-            ledger = Path(directory) / "invalid.jsonl"
+            ledger = Path(directory).resolve() / "invalid.jsonl"
             for value in ("NaN", "Infinity", "-Infinity", "[" * 2000 + "]" * 1999):
                 ledger.write_text('{"recorded_at":"' + MAR + '","value":' + value + "}", encoding="utf-8")
                 with self.assertRaisesRegex(TemporalError, "JSON on ledger line 1"):
@@ -271,7 +271,7 @@ class TemporalApiTests(unittest.TestCase):
 
     def test_jsonl_rejects_duplicate_keys_and_round_trips_u2028_safely(self):
         with tempfile.TemporaryDirectory() as directory:
-            ledger = Path(directory) / "duplicate.jsonl"
+            ledger = Path(directory).resolve() / "duplicate.jsonl"
             ledger.write_text(
                 '{"schema":"researchatlas.temporal-facts.v1","schema":"researchatlas.temporal-facts.v1"}\n',
                 encoding="utf-8",
@@ -279,7 +279,7 @@ class TemporalApiTests(unittest.TestCase):
             with self.assertRaisesRegex(TemporalError, "duplicate JSON key"):
                 read_ledger(ledger)
 
-            unicode_ledger = Path(directory) / "unicode.jsonl"
+            unicode_ledger = Path(directory).resolve() / "unicode.jsonl"
             event = fact("unicode", "first\u2028second")
             append_event(unicode_ledger, event)
             self.assertEqual(read_ledger(unicode_ledger), [event])
@@ -299,7 +299,7 @@ class TemporalApiTests(unittest.TestCase):
         self.assertNotIn("future", rendered)
 
         with tempfile.TemporaryDirectory() as directory:
-            ledger = Path(directory) / "cutoff.jsonl"
+            ledger = Path(directory).resolve() / "cutoff.jsonl"
             future_with_duplicate_key = json.dumps(future_duplicate.to_dict(), separators=(",", ":")).replace(
                 '"value":"future"', '"value":"future","value":"shadow"', 1
             )
