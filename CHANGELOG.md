@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Project memory reliability
 - Recover a complete Claude or Codex record behind leading NUL padding left by an interrupted write, with a
   warning; padding alone or an incomplete record still fails extraction (D52).
@@ -130,7 +132,8 @@ First public release.
 - End-to-end demo on a fictional project (`examples/demo`).
 - CI on Ubuntu and macOS with Python 3.11 to 3.13.
 
-[Unreleased]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/benedictdavon/ResearchAtlas/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/benedictdavon/ResearchAtlas/releases/tag/v0.1.0

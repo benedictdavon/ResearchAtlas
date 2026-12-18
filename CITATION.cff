@@ -5,8 +5,8 @@ type: software
 authors:
   - given-names: Benedict Davon
     family-names: M
-version: 0.1.2
-date-released: 2026-11-06
+version: 0.2.0
+date-released: 2026-12-18
 license: MIT
 repository-code: "https://github.com/benedictdavon/ResearchAtlas"
 keywords:
