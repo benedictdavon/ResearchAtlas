@@ -22,7 +22,8 @@ from atlaslib.sources import SOURCES
 #   3: normalized mentions and text-block handoffs (D39)
 #   4: scoped Claude subagent identities (D49)
 #   5: acknowledge empty Copilot chat stubs (D50)
-PARSER_REVISION = 5
+#   6: recover complete records behind leading NUL padding (D52)
+PARSER_REVISION = 6
 
 
 def extract_fingerprint(cfg):
@@ -220,6 +221,10 @@ def parse_candidate(c, ctx):
         raise ValueError(f"{bad} malformed record(s), {tail} unfinished tail(s); retry when complete")
     if tail:
         print(f"warning: {c['path']}: unfinished tail, only complete records indexed", file=sys.stderr)
+    if st.get("nul_padded"):
+        n = st["nul_padded"]
+        msg = f"{n} record(s) recovered after NUL padding (interrupted write, D52)"
+        print(f"warning: {c['path']}: {msg}", file=sys.stderr)
     st["body"] = body
     return st
 

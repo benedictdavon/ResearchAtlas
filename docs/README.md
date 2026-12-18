@@ -27,7 +27,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 |------|----------|
 | [background.md](background.md) | Why ResearchAtlas exists, the kind of project it was built for, and what hasn't been tested |
 | [architecture.md](architecture.md) | Goal, non-goals, layout, the transcript-source interface and the generated data files |
-| [design-decisions.md](design-decisions.md) | Decision log (D1–D51): what was decided, alternatives, and why. Code comments cite these numbers |
+| [design-decisions.md](design-decisions.md) | Decision log (D1–D52): what was decided, alternatives, and why. Code comments cite these numbers |
 | [roadmap.md](roadmap.md) | Deferred components and the trigger that would justify building each |
 
 ### Evaluation

@@ -302,6 +302,23 @@ class ToolResultTests(TempAtlasCase):
         with self.assertRaisesRegex(ToolResultError, "incomplete record"):
             retrieve_tool_result(self.cfg, "call_stale")
 
+    def test_record_behind_nul_padding_is_read_and_padding_alone_fails_closed(self):
+        # D52: an interrupted write can leave zero bytes in front of a complete record.
+        sid = "codex-padded-001"
+        path = self.codex_session(sid, [cx_call("read", {}, "call_padded")])
+        with open(path, "ab") as fh:
+            fh.write(b"\x00" * 4096 + json.dumps(cx_output("PADDED_RESULT", "call_padded")).encode("utf-8") + b"\n")
+        self.write_index([tool_row("codex", sid, ROOT_DP, path)])
+        self.assertIn("PADDED_RESULT", format_tool_result(retrieve_tool_result(self.cfg, "call_padded")))
+
+        sid = "codex-padded-002"
+        path = self.codex_session(sid, [cx_call("read", {}, "call_padonly"), cx_output("x", "call_padonly")])
+        with open(path, "ab") as fh:
+            fh.write(b"\x00" * 64 + b"\n")
+        self.write_index([tool_row("codex", sid, ROOT_DP, path)])
+        with self.assertRaisesRegex(ToolResultError, "only NUL padding"):
+            retrieve_tool_result(self.cfg, "call_padonly")
+
     def test_indexed_path_outside_configured_source_root_is_rejected(self):
         sid = "codex-redirect-01"
         path = self.codex_session(sid, [cx_call("read", {}, "call_redirect"), cx_output("x", "call_redirect")])

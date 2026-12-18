@@ -20,7 +20,8 @@ present in all of them. When a new version breaks something, add a synthetic tes
 
 All are JSONL. Files can be large (hundreds of MB for one session, single records up to ~2 MB) and a live
 session's file can end in a partial line, so every `json.loads` is wrapped in try/except and malformed lines are
-skipped (`atlaslib.core.read_jsonl` / `walk_jsonl`).
+skipped (`atlaslib.core.read_jsonl` / `walk_jsonl`). `walk_jsonl` first strips leading NUL bytes, which an
+interrupted write can leave before a complete record, and counts the recovered line (D52).
 
 ## Codex rollout record format
 
@@ -440,7 +441,8 @@ The opt-in `tool-result --call-id` lookup reads the current `sessions.jsonl` ind
 or Claude Code transcripts whose cwd is under configured `project.roots`. The session identity and cwd are checked
 against source metadata; the source path must remain under the configured provider root and match indexed size and
 modification time. It refuses malformed or partial records instead of skipping them, because doing so could hide a
-duplicate call ID or its result. It also refuses duplicate actions/results, a result before its action, stale index
+duplicate call ID or its result. Leading NUL padding before a complete record is removed first (D52); a
+padding-only line is refused. It also refuses duplicate actions/results, a result before its action, stale index
 entries and redirected or mismatched sources. Each JSONL record may occupy up to 4 MiB, including the newline.
 Explicit working directory changes within the file invalidate the lookup. Claude session IDs, when present,
 must agree with the source filename or the containing session for a subagent.

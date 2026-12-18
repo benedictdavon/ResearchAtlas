@@ -170,6 +170,44 @@ class EquivalenceTests(CacheCase):
         self.assertEqual(cold, forced)
 
 
+class NulPaddingTests(CacheCase):
+    """D52: an interrupted write can leave a zero-filled block in front of the next complete record."""
+
+    def padded_session(self, padding_line):
+        lines = [json.dumps(cl_user("before the padding", cwd=ROOT_DP)), padding_line]
+        path = self.tmp / "claude" / "projects" / "proj" / f"{CL}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+        return path
+
+    def test_complete_record_behind_nul_padding_is_recovered_and_refresh_reports(self):
+        record = json.dumps(cl_user("RECORD_BEHIND_PADDING", cwd=ROOT_DP))
+        self.padded_session("\x00" * 8192 + record)
+        rc, out = self.run_cli("extract")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("recovered after NUL padding", out)
+        self.assertIn("RECORD_BEHIND_PADDING", self.condensed(CL))
+        self.assertNotIn("stale", self.index()[CL])
+        rc, out = self.run_cli("refresh", "--no-verify-cited")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("INCOMPLETE", out)
+
+    def test_padding_without_a_complete_record_still_fails(self):
+        for line in ("\x00" * 64, "\x00" * 64 + '{"type": "user", "mess'):
+            with self.subTest(line=line[-12:]):
+                self.padded_session(line)
+                rc, out = self.run_cli("extract")
+                self.assertEqual(rc, 1, out)
+                self.assertIn("1 malformed record(s)", out)
+
+    def test_nul_inside_a_record_is_not_stripped(self):
+        record = json.dumps(cl_user("x", cwd=ROOT_DP))
+        self.padded_session(record[:10] + "\x00" * 16 + record[10:])
+        rc, out = self.run_cli("extract")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("1 malformed record(s)", out)
+
+
 class FailureRecoveryTests(CacheCase):
     def test_parser_error_keeps_the_last_good_outputs_and_reports_an_incomplete_refresh(self):
         raw = self.session(CL, ROOT_DP, [cl_user("first version")])

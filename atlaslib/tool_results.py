@@ -17,7 +17,7 @@ import unicodedata
 from pathlib import Path
 
 from atlaslib import publication
-from atlaslib.core import under, work_paths
+from atlaslib.core import strip_nul_padding, under, work_paths
 from atlaslib.sources.claude import scoped_agent_id
 
 DEFAULT_OUTPUT_BUDGET = 16_000
@@ -514,8 +514,10 @@ def _read_transcript(
                     raise ToolResultError("indexed source ends with an incomplete record; run extract and retry")
                 if source_digest is not None:
                     source_digest.update(raw)
-                line = raw[:-1].rstrip(b"\r")
+                line, padded = strip_nul_padding(raw[:-1].rstrip(b"\r"))
                 if not line.strip():
+                    if padded:
+                        raise ToolResultError(f"indexed {source} source record {record_count} is only NUL padding")
                     continue
                 record = _json_line(line, f"indexed {source} source record {record_count}")
                 if not isinstance(record, dict):

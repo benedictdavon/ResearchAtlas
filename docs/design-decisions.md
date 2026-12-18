@@ -656,3 +656,15 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   same rule after reconstructing a legacy Claude identity; it must still match only one owner (D49).
 - Do not ignore other whitespace or changes to the number of line breaks. Do not rewrite output or rebaseline the
   ledger: either would change existing digests without evidence of what was reviewed.
+
+## D52. Recover complete records behind leading NUL padding (2026-12-18)
+
+- An interrupted write can leave a zero-filled block in front of the next complete JSONL record. A real Claude
+  session had two subagent lines with about 8 KB of NUL bytes before an intact record. Version 0.1.2 skipped them
+  silently; the strict extraction rule (D50) failed the session permanently, so `refresh` never produced a review
+  report for an atlas containing it.
+- Strip only leading NUL bytes, then require a complete JSON record. Count each recovered line and warn. A line
+  that is only NUL padding, a padded incomplete record, or a NUL inside a record still counts as malformed. The
+  strict tool-result reader (D42) applies the same rule and refuses a padding-only line.
+- Bump the parser revision so indexed sessions re-extract. Do not strip NULs elsewhere or relax other malformed
+  lines: that would hide corruption the reviewer should see.

@@ -120,21 +120,36 @@ def write_jsonl(path, rows):
     os.replace(tmp, path)
 
 
+def strip_nul_padding(line):
+    """Remove NUL bytes that precede a record (D52). An interrupted write can leave a zero-filled block in front of
+    the next complete record. Returns (line, padded). Only leading NULs are removed: a line that is all NULs, or
+    whose remainder is not a complete record, still counts as malformed."""
+    nul = b"\x00" if isinstance(line, bytes) else "\x00"
+    if not line.startswith(nul):
+        return line, False
+    return line.lstrip(nul), True
+
+
 def walk_jsonl(path, state=None):
-    """Yield (line_no, record) for each parseable line; skip malformed or partial lines."""
+    """Yield (line_no, record) for each parseable line; skip malformed or partial lines. A complete record behind
+    leading NUL padding is recovered and counted as `nul_padded` (D52)."""
     with open(path, encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh, 1):
             complete = line.endswith("\n")
+            line, padded = strip_nul_padding(line.strip())
             line = line.strip()
-            if not line:
+            if not line and not padded:
                 continue
             try:
-                yield n, json.loads(line)
+                record = json.loads(line)
             except json.JSONDecodeError:
                 if state is not None:
                     key = "bad_records" if complete else "partial_tail"
                     state[key] = state.get(key, 0) + 1
                 continue
+            if padded and state is not None:
+                state["nul_padded"] = state.get("nul_padded", 0) + 1
+            yield n, record
 
 
 def read_json(path):

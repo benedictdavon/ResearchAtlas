@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Project memory reliability
+- Recover a complete Claude or Codex record behind leading NUL padding left by an interrupted write, with a
+  warning; padding alone or an incomplete record still fails extraction (D52).
 - Preserve reviews across line-ending-only changes when the reconstructed older output matches the ledger (D51).
 - Index a standalone Copilot responder-metadata stub as an empty chat, without accepting other bad operations (D50).
 - Scope Claude subagent IDs to their owning sessions so duplicate agent IDs no longer block extraction.
