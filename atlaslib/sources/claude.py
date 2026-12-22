@@ -6,6 +6,7 @@ See docs/transcript-formats.md: Transcript parsing rules.
 from pathlib import Path
 
 from atlaslib.core import (
+    USER_VIA_T3,
     bullet,
     cmd_line,
     collapse_ws,
@@ -74,6 +75,27 @@ def claude_tool_bullets(st, ts, name, inp, cwd, lim):
         bullet(st, ts, f"tool: {name}")
 
 
+def via_t3(rec, subagent):
+    """A prompt T3 Code submitted to a main session. T3 drives Claude Code through its SDK, so the record has no
+    origin; the entry point and prompt source identify it instead (D55)."""
+    return (
+        not subagent
+        and rec.get("origin") is None
+        and not rec.get("isMeta")
+        and not rec.get("isCompactSummary")
+        and rec.get("entrypoint") == "t3-code"
+        and rec.get("promptSource") == "sdk"
+    )
+
+
+def user_heading(st, label, ts, text, lim):
+    """One user prompt without command scaffolding; T3's sender note overrides the label (D55)."""
+    if label == USER_VIA_T3 and handoff.sent_by_tool(text):
+        label = handoff.NOT_USER
+    if not text.lstrip().startswith(CLAUDE_DROP_PREFIXES):
+        heading(st, label, ts, text, lim["user_text"])
+
+
 def claude_user_record(st, rec, subagent, lim):
     """Human prompts, the subagent task, and tool_result scanning.
 
@@ -110,9 +132,8 @@ def claude_user_record(st, rec, subagent, lim):
         if h.outcome != handoff.ORDINARY:
             claude_handoff(st, rec, h, c, origin, subagent, ts, lim)
             return
-        if origin == "human":
-            if not c.lstrip().startswith(CLAUDE_DROP_PREFIXES):
-                heading(st, "USER", ts, c, lim["user_text"])
+        if origin == "human" or via_t3(rec, subagent):
+            user_heading(st, "USER" if origin == "human" else USER_VIA_T3, ts, c, lim)
         elif subagent and not st["task_done"] and origin is None and not rec.get("isMeta"):
             st["task_done"] = True
             heading(st, "TASK (from parent)", ts, c, lim["user_text"])
@@ -142,12 +163,14 @@ def claude_handoff(st, rec, h, text, origin, subagent, ts, lim):
     """A string user record that looks like a T3 context handoff (sources/handoff.py, D35).
 
     Only the live suffix of a trusted inline envelope is kept, and only provider metadata decides whether it is the
-    user's: human origin (or a subagent's first origin-less task) gives USER / TASK; an origin-less, non-meta record
-    gives an unverified lead that counts no user message, adds no path hits and selects nothing. Replayed history is
-    never written. Anything ambiguous becomes a diagnostic for refresh. Other origins and meta records stay dropped.
+    user's: human origin (or a subagent's first origin-less task) gives USER / TASK and T3's own entry point gives
+    USER (via T3), unless T3 notes another sender (D55); any other origin-less, non-meta record gives an unverified
+    lead that counts no user message, adds no path hits and selects nothing. Replayed history is never written.
+    Anything ambiguous becomes a diagnostic for refresh. Other origins and meta records stay dropped.
     """
     is_task = subagent and not st["task_done"] and origin is None and not rec.get("isMeta")
-    if origin != "human" and not is_task:
+    from_t3 = via_t3(rec, subagent)
+    if origin != "human" and not is_task and not from_t3:
         if origin is None and not rec.get("isMeta"):
             if h.outcome == handoff.INLINE:
                 handoff.note(st, "unattributed", "T3 inline handoff in a record without origin")
@@ -167,8 +190,8 @@ def claude_handoff(st, rec, h, text, origin, subagent, ts, lim):
     if is_task:
         st["task_done"] = True
         heading(st, "TASK (from parent)", ts, h.live, lim["user_text"])
-    elif not h.live.lstrip().startswith(CLAUDE_DROP_PREFIXES):
-        heading(st, "USER", ts, h.live, lim["user_text"])
+    else:
+        user_heading(st, USER_VIA_T3 if from_t3 else "USER", ts, h.live, lim)
 
 
 def claude_condense(path, subagent, rx, rx_proj, lim, body_path):

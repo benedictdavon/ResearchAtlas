@@ -668,3 +668,48 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   strict tool-result reader (D42) applies the same rule and refuses a padding-only line.
 - Bump the parser revision so indexed sessions re-extract. Do not strip NULs elsewhere or relax other malformed
   lines: that would hide corruption the reviewer should see.
+
+## D53. Read compressed and archived Codex rollouts (2026-12-22)
+
+- Codex replaces older rollouts with `rollout-*.jsonl.zst` and moves archived ones to `archived_sessions`. Discovery
+  matched only live `.jsonl` files, so most of a long history was missing without any message.
+- **Decoder:** use `compression.zstd` on Python 3.14+, else the optional `zstandard` package. The required runtime
+  stays standard library only. Without a decoder, warn with the number of skipped rollouts. A session that is already
+  indexed is kept as stale and fails the run (D36, D38) instead of disappearing.
+- **Integrity:** a truncated or corrupt stream raises an error. Ending early would look like a shorter session.
+  Exact lookups apply their transcript size limit to the decompressed bytes and hash those bytes, so a source digest
+  is the same before and after compression.
+- **Duplicates:** the same file name can exist twice while Codex compresses, restores or archives it. Keep one: live
+  before archived, then plain before compressed, because a resumed session continues in the plain file.
+- **Reviews:** compression changes only the `- raw:` header line of the condensed file. Record the decompressed size
+  and accept a review whose digest matches the reconstructed uncompressed header. A move to the archive folder still
+  shows as changed, because the index does not record the original location.
+- **Alternatives:** require `zstandard` (adds a dependency for everyone); call the `zstd` program (often absent on
+  Windows); decompress to a cache (a second copy of private transcripts on disk).
+
+## D54. Index each file of a rewound Codex thread (2026-12-22)
+
+- A thread can span several rollouts with the same header `id`, written after a rewind or an edited prompt. The
+  duplicate-identity check (D49) then stopped the whole extraction.
+- **Decision:** when the header id and the file id are both UUIDs and differ, use the file id as the session id and
+  the thread id as its parent. The first file keeps the thread id. Exact lookups validate the same identity, titles
+  fall back to the thread name, and excluding the thread excludes its later files.
+- Turns that were later rewound stay indexed: they happened, and may hold the only record of a failed attempt.
+  The later file names the thread as its parent; the first file has no forward link.
+- **Alternatives:** keep only the newest file (loses the history before the rewind, which that file only references);
+  merge the files into one session (line citations would no longer point into one raw file).
+
+## D55. Attribute prompts submitted through T3 Code (2026-12-22)
+
+- T3 Code drives Claude Code through its SDK. Those prompts have no `origin`, so the human-origin rule (D39) dropped
+  every user message, title and mention of such sessions, and showed only the agent's side.
+- **Decision:** accept the provider metadata that identifies them (`entrypoint: "t3-code"`, `promptSource: "sdk"`, no
+  origin, not meta, not a compaction summary, main session) under a separate label, `USER (via T3)`. It counts as a
+  user message, and the reading commands return the label as `source_role`.
+- **Other senders:** T3 puts a `[T3 Code: ...]` note before prompts from agents, tools and schedules. Label these
+  `T3 TOOL MESSAGE (not the user)` for Claude and Codex, and never count them as user guidance. This text can only
+  remove authority, never grant it, so D35's rule that text does not decide authority still holds.
+- **Limit:** a T3 version that did not write the note leaves no way to tell an agent's prompt from the user's. The
+  separate label keeps that uncertainty visible.
+- **Alternatives:** label them `USER` (hides the weaker evidence); accept every origin-less record (would admit
+  injected reminders, interruptions and compaction summaries).

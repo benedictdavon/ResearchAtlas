@@ -328,7 +328,11 @@ def _safe_session_text(cfg, turns):
         meta = {}
         if source == "codex":
             meta = module.codex_meta(candidate["resolved"])
-            if not isinstance(meta, dict) or module.codex_class(meta) != "root" or meta.get("id") != sid:
+            if (
+                not isinstance(meta, dict)
+                or module.codex_class(meta) != "root"
+                or module.session_identity(meta, candidate["resolved"])[0] != sid
+            ):
                 raise RetrievalError("indexed Codex source identity changed; run extract and retry")
             if meta.get("cwd") != row.get("cwd"):
                 raise RetrievalError("indexed Codex working directory changed; run extract and retry")
@@ -456,7 +460,7 @@ def _session_results(cfg, query, terms):
                     "section": turn["section"],
                     "timestamp": turn["stamp"],
                     "scope": "root session selected by cwd under project.roots",
-                    "source_role": "USER",
+                    "source_role": turn["source_role"],
                     "boundary": "D35",
                     "handoff": turn.get("handoff", {}),
                 },

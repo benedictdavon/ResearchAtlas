@@ -22,7 +22,7 @@ python examples/demo/run_demo.py       # optional: the end-to-end workflow
 
 ## Guidelines
 
-- **Standard library only** at runtime, Python 3.11+. Development tools (ruff) are fine.
+- **Standard library only** at runtime, Python 3.11+. The one optional extra is the `zstandard` decoder (D53). Development tools (ruff) are fine.
 - **Synthetic test data only.** Never commit real transcripts, paths or knowledge files. They can contain private
   research, credentials or personal data. Build fixtures with the helpers in `tests/`.
 - **Transcript formats change between agent versions.** If a parser misses something, add a test with a minimal

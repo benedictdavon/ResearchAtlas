@@ -22,6 +22,7 @@ ledger, while `work/` is generated and can be rebuilt with `researchatlas extrac
 ```toml
 [sources]
 codex_sessions = "~/.codex/sessions"
+codex_archived_sessions = "~/.codex/archived_sessions"
 codex_session_index = "~/.codex/session_index.jsonl"
 claude_projects = "~/.claude/projects"
 
@@ -66,9 +67,15 @@ Every key is optional; a missing key disables that source. Where each agent stor
 
 | Key | Meaning |
 |---|---|
-| `codex_sessions` | OpenAI Codex CLI rollouts (`~/.codex/sessions`) |
+| `codex_sessions` | OpenAI Codex CLI rollouts (`~/.codex/sessions`), plain or compressed (`.jsonl.zst`, D53) |
+| `codex_archived_sessions` | Archived Codex rollouts (`~/.codex/archived_sessions`, D53). Add it to configs created before this key existed |
 | `codex_session_index` | Codex thread-name index, used for session titles |
 | `claude_projects` | Claude Code transcripts (`~/.claude/projects`) |
+
+Codex compresses older rollouts. Reading them needs Python 3.14+ or the optional decoder, installed with
+`pip install zstandard` (or the package extra `researchatlas[zstd]`). Without it, `extract` and `refresh` warn how
+many rollouts were skipped. A session that was indexed before Codex compressed it is kept but marked stale, and the
+run exits 1 until a decoder is installed.
 
 ### `[sources.copilot]` (D22, D24)
 

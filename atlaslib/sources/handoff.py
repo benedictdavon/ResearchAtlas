@@ -54,6 +54,9 @@ HISTORY_HEADER_RE = re.compile(
 )
 DELIMITER_RE = re.compile(_NL + _NL + r"User message:" + _NL)
 NOTE_CHARS = 300  # bounded diagnostic excerpt
+# T3 Code puts this note in front of a prompt that an agent, a tool or a scheduled task sent (D55).
+SENDER_NOTE = "[T3 Code:"
+NOT_USER = "T3 TOOL MESSAGE (not the user)"
 
 
 @dataclass(frozen=True)
@@ -131,6 +134,11 @@ def classify_text(text):
     if not live.strip():
         return _ambiguous("empty user message after the delimiter")
     return Handoff(INLINE, live=live, items=declared, thread=source[0], runs=source[1], reason="inline handoff")
+
+
+def sent_by_tool(text):
+    """True when T3 Code's own note says the prompt was not typed by the user."""
+    return text.lstrip().startswith(SENDER_NOTE)
 
 
 def excerpt(text):

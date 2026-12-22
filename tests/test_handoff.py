@@ -30,6 +30,7 @@ from test_atlas import (  # noqa: E402
 
 from atlaslib.cli import main  # noqa: E402
 from atlaslib.core import read_jsonl, work_paths  # noqa: E402
+from atlaslib.instructions import indexed_user_sections  # noqa: E402
 from atlaslib.sources.handoff import AMBIGUOUS, INLINE, ORDINARY, REPLAY, classify_text  # noqa: E402
 
 NOTICE_TAIL = (
@@ -217,6 +218,72 @@ class ClaudeHandoffTests(TempAtlasCase):
         self.assertNotIn("OLD_ASSERTION", body)
         self.assertEqual(st["t3"]["unattributed"], 1)
         self.assertFalse(st["mention"])
+
+    T3 = {"entrypoint": "t3-code", "promptSource": "sdk"}
+    AGENT_NOTE = "[T3 Code: the agent in T3 thread t9 sent this message, not the user.]\n\ndelegated work"
+
+    def test_t3_prompt_without_origin_is_a_user_message_with_its_own_label(self):
+        blocks = [{"type": "image", "source": {}}, {"type": "text", "text": "look at this"}]
+        st, body = self.condense_claude(
+            [
+                cl_user("fix the loader", origin=None, **self.T3),
+                cl_user(blocks, origin=None, **self.T3),
+                cl_user("<command-name>/clear</command-name>", origin=None, **self.T3),
+            ]
+        )
+        self.assertEqual(labels(body), ["USER (via T3)"] * 2)
+        self.assertEqual((st["n_user"], st["first_user"]), (2, "fix the loader"))
+        self.assertIn("look at this", body)
+
+    def test_t3_handoff_keeps_only_the_live_text_and_supplies_no_replayed_mention(self):
+        st, body = self.condense_claude([cl_user(R2, origin=None, **self.T3)])
+        self.assertEqual(labels(body), ["USER (via T3)"])
+        self.assertEqual(body.count("NEW_CORRECTION"), 1)
+        self.assertNotIn("OLD_ASSERTION", body)
+        self.assertEqual((st["n_user"], st["t3"]["inline"], st["t3"]["unattributed"]), (1, 1, 0))
+
+    def test_message_t3_marks_as_not_from_the_user_is_never_attributed_to_them(self):
+        for text in (self.AGENT_NOTE, t3_inline([OLD], self.AGENT_NOTE)):
+            st, body = self.condense_claude([cl_user(text, origin=None, **self.T3)])
+            self.assertEqual(labels(body), ["T3 TOOL MESSAGE (not the user)"])
+            self.assertEqual((st["n_user"], st["first_user"]), (0, None))
+            self.assertIn("delegated work", body)
+        st, body = self.condense_codex([cx_meta("a" * 36), cx_msg("user", self.AGENT_NOTE)])
+        self.assertEqual(labels(body), ["T3 TOOL MESSAGE (not the user)"])
+        self.assertEqual(st["n_user"], 0)
+
+    def test_other_records_without_origin_are_still_not_user_messages(self):
+        for extra in (
+            {},
+            {"entrypoint": "t3-code"},
+            {"entrypoint": "t3-code", "promptSource": "system"},
+            {"entrypoint": "claude-desktop", "promptSource": "sdk"},
+            {**self.T3, "isMeta": True},
+            {**self.T3, "isCompactSummary": True},
+        ):
+            with self.subTest(extra=extra):
+                st, body = self.condense_claude([cl_user("injected text", origin=None, **extra)])
+                self.assertEqual((st["n_user"], body), (0, ""))
+        st, body = self.condense_claude([cl_user("injected", origin="peer", **self.T3)])
+        self.assertEqual((st["n_user"], body), (0, ""))
+
+    def test_t3_subagent_keeps_its_parent_task_label(self):
+        records = [cl_user(t, origin=None, **self.T3) for t in ("the task", "later injected text")]
+        _, body = self.condense_claude(records, subagent=True)
+        self.assertEqual(labels(body), ["TASK (from parent)"])
+
+    def test_t3_session_is_titled_selected_and_readable_as_user_evidence(self):
+        sid = "5a1c3e9b-ace1-4efc-a261-57553cba4e4d"
+        dump_jsonl(
+            self.tmp / "claude" / "projects" / "p" / f"{sid}.jsonl",
+            [cl_user("always use split B", origin=None, sessionId=sid, **self.T3)],
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--config", str(self.cfg_path), "extract"]), 0)
+        (row,) = read_jsonl(work_paths(self.cfg)["sessions_index"])
+        self.assertEqual((row["title"], row["n_user_msgs"]), ("always use split B", 1))
+        (turn,) = indexed_user_sections(self.cfg, strict=True)
+        self.assertEqual((turn["text"], turn["source_role"]), ("always use split B", "USER (via T3)"))
 
     def test_meta_record_and_tool_results_add_no_human_claim(self):
         rec = cl_user(R2, origin=None, isMeta=True)

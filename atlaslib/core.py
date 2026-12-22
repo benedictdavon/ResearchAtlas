@@ -1,5 +1,6 @@
 """Shared helpers: config, JSONL I/O, path harvesting regexes, and the condensed-writer state."""
 
+import io
 import json
 import os
 import posixpath
@@ -8,7 +9,7 @@ import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
-from atlaslib import path_text
+from atlaslib import path_text, transcript_io
 
 SOURCE_DIR = Path(__file__).resolve().parent.parent
 HOME_ENV = "RESEARCHATLAS_HOME"
@@ -132,8 +133,10 @@ def strip_nul_padding(line):
 
 def walk_jsonl(path, state=None):
     """Yield (line_no, record) for each parseable line; skip malformed or partial lines. A complete record behind
-    leading NUL padding is recovered and counted as `nul_padded` (D52)."""
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    leading NUL padding is recovered and counted as `nul_padded` (D52). Compressed files are decoded, and their
+    decompressed size is recorded as `content_size` (D53)."""
+    raw = transcript_io.open_transcript(path)
+    with io.TextIOWrapper(raw, encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh, 1):
             complete = line.endswith("\n")
             line, padded = strip_nul_padding(line.strip())
@@ -150,6 +153,8 @@ def walk_jsonl(path, state=None):
             if padded and state is not None:
                 state["nul_padded"] = state.get("nul_padded", 0) + 1
             yield n, record
+        if state is not None and transcript_io.is_compressed(path):
+            state["content_size"] = raw.raw.total
 
 
 def read_json(path):
@@ -426,6 +431,10 @@ def note_ts(st, ts):
     st["last_ts"] = ts
 
 
+USER_VIA_T3 = "USER (via T3)"  # typed in T3 Code; Claude Code itself records no human origin for it (D55)
+USER_LABELS = ("USER", USER_VIA_T3)
+
+
 def heading(st, label, ts, text, limit, counts=True, scan=True):
     """Write one '### <ts> <label>' section with truncated text. Scans full text for paths unless scan=False
     (an unverified lead must not add path hits or select the session by mention)."""
@@ -445,7 +454,7 @@ def heading(st, label, ts, text, limit, counts=True, scan=True):
     st["open_agent"] = label.startswith("AGENT")
     if counts:
         st["n_text"] += 1
-    if label in ("USER", "TASK (from parent)"):
+    if label in (*USER_LABELS, "TASK (from parent)"):
         st["n_user"] += 1
         if st["first_user"] is None:
             st["first_user"] = text
