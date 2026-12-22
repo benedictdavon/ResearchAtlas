@@ -14,11 +14,15 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from atlaslib.core import read_jsonl, work_paths
+from atlaslib.core import read_jsonl, work_paths, write_jsonl
 
 SHA_LEN = 12
 # Session lines printed by refresh (print_sessions); mark-reviewed --report parses them back.
 REPORT_LINE_RE = re.compile(r"^  ([a-z]+):(\S+)\s.*\bsha=(\w+|-)")
+
+
+READ_MARKS = "reviewed_bodies.jsonl"
+MARKS_KEPT = 5  # per session
 
 
 def session_key(rec):
@@ -46,6 +50,46 @@ def _digest(data):
 def condensed_digest(rec, home=None):
     """(sha, bytes) of a session's condensed transcript, or (None, None) when it has none."""
     return _digest(_condensed_bytes(rec, home))
+
+
+def condensed_body(rec, home=None):
+    """Condensed text after its header, or None. The header changes whenever a session grows; the body only gains
+    text at the end."""
+    data = _condensed_bytes(rec, home)
+    head, sep, body = (data or b"").partition(b"\n\n")
+    return body if sep else None
+
+
+def load_read_marks(work):
+    """{(session key, condensed sha): how far the body reached at that sha}."""
+    path = work / READ_MARKS
+    return {(r["session"], r.get("sha")): r for r in read_jsonl(path) if r.get("session")} if path.exists() else {}
+
+
+def save_read_marks(work, records, home):
+    """Remember how far these sessions reach now (D58). `refresh` records what its report lists, so a session that
+    grows before `mark-reviewed` keeps its place. Generated data beside the index: losing it only means reading in
+    full, so the ledger, which people commit, keeps its format."""
+    marks = load_read_marks(work)
+    for rec in records:
+        body = condensed_body(rec, home)
+        if body:
+            key = (session_key(rec), condensed_digest(rec, home)[0])
+            sha, size = _digest(body)
+            marks.pop(key, None)  # keep the newest last
+            marks[key] = {"session": key[0], "sha": key[1], "body_sha": sha, "body_bytes": size}
+    kept = {}
+    for mark in marks.values():
+        kept[mark["session"]] = [*kept.get(mark["session"], []), mark][-MARKS_KEPT:]
+    write_jsonl(work / READ_MARKS, [mark for session in sorted(kept) for mark in kept[session]])
+
+
+def reviewed_body_length(body, row):
+    """Bytes at the start of `body` that the review covered, or None when that cannot be proved (D58)."""
+    size = (row or {}).get("body_bytes")
+    if body is None or not isinstance(size, int) or not 0 < size <= len(body):
+        return None
+    return size if _digest(body[:size])[0] == row.get("body_sha") else None
 
 
 def _variant_matches(data, row):
@@ -244,6 +288,7 @@ def cmd_mark_reviewed(cfg, args):
             "note": args.note or (old or {}).get("note", ""),
         }
     save_ledger(ledger_path, ledger)
+    save_read_marks(wp["work"], [index[k] for k in sorted(chosen) if k not in stale], cfg["home"])
     print(
         f"marked {len(chosen) - unchanged} session(s) reviewed ({unchanged} already up to date) "
         f"in {os.path.relpath(ledger_path, cfg['home'])}"

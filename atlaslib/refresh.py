@@ -15,7 +15,7 @@ from atlaslib import path_text
 from atlaslib.core import read_jsonl, work_paths
 from atlaslib.extract import cmd_extract
 from atlaslib.paths import _paths_now_iso, cmd_paths, verify_paths
-from atlaslib.review import condensed_file, load_ledger, pending_sessions, session_key
+from atlaslib.review import condensed_file, load_ledger, pending_sessions, save_read_marks, session_key
 
 CITE_SPAN_RE = re.compile(r"`([^`\n]+)`")  # inline code spans in knowledge/*.md
 CITE_TEMPLATE_CHARS = "<>{}*"
@@ -192,6 +192,7 @@ def cmd_refresh(cfg, args):
     ledger_path = cfg["project"]["review_ledger"]
     unresolved_legacy = []
     new, changed = pending_sessions(index, load_ledger(ledger_path), cfg["home"], unresolved_legacy)
+    save_read_marks(wp["work"], [rec for rec, *_ in new + changed], cfg["home"])
     print(
         f"extract: {len(index)} sessions indexed; {len(index) - len(new) - len(changed)} reviewed, "
         f"{len(new)} new, {len(changed)} changed since review "

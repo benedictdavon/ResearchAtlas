@@ -59,9 +59,9 @@ Then start Claude Code, Codex or Copilot **in the atlas home** and say:
 
 > Follow `<prompts>/initial-build.md` with the report `work/<project>/refresh_<YYYYMMDD>.txt`.
 
-`<prompts>` is [`docs/prompts/`](prompts/) in your clone; with a pip install, download the four prompt files from
-the repository first. The agent reads the sessions (or has subagents extract cited claims from them, for larger
-projects), checks results against the experiment folders' own files, writes the knowledge files in the
+`<prompts>` is [`docs/prompts/`](prompts/) in your clone; with a pip install, download the prompt files from
+the repository first. The agent logs each session in its own findings file (in parallel, if it can start subagents),
+checks results against the experiment folders' own files, writes the knowledge files in the
 [knowledge format](knowledge-format.md), verifies every cited path and records the sessions it covered with
 `mark-reviewed`. Sessions started in the atlas home are never indexed (D16), so this work isn't mistaken for
 research.

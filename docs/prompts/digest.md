@@ -1,8 +1,8 @@
 # Digest prompt (subagent, one research track)
 
-Used by [initial-build.md](initial-build.md) when there are many claim batches. The orchestrating agent gives each
-subagent this file, a track name and the claim files (`work/<project>/claims/<batch>.md`) that belong to the
-track. It then writes the knowledge files from the digests, checking key items against the sources.
+Used by [initial-build.md](initial-build.md) when there are many findings files. The orchestrating agent gives each
+subagent this file, a track name and the findings files (`projects/<project>/findings/<source>_<id>.md`) that belong
+to the track. It then writes the knowledge files from the digests, checking key items against the sources.
 
 ---
 

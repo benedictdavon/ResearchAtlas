@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `researchatlas read SESSION`: one condensed session without its routine steps, or with `--new` only what was added
+  since its review. The condensed files and the review ledger are unchanged (D58).
+- One findings file per session in `projects/<project>/findings/`: a detailed, cited record that later questions are
+  answered from, so sessions are not read again. New prompt `session-findings.md`, used by the build and update
+  prompts; `find` searches the findings (D59).
+- `researchatlas check-claims FILE`: path statuses, citation checks and a password and key check for a findings file, by
+  script instead of one agent lookup per path (D59).
 - Read Codex rollouts that Codex compressed to `.jsonl.zst`, in extraction, exact tool-result lookup, observations
   and retrieval checks. Needs Python 3.14+ or the optional `zstandard` package. Compression alone does not reopen
   a review (D53).

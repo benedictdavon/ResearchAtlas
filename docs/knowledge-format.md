@@ -27,6 +27,15 @@ session context and tends to be skipped.
 A small project can keep all experiments in `experiments.md`; split into track files when entries for one topic
 start to scatter. Templates for every file: [templates/working-memory/](templates/working-memory/).
 
+### Findings (D59)
+
+`projects/<project>/findings/<source>_<id>.md`, beside `knowledge/`, holds everything worth keeping from one session:
+decisions with reasons, user requests, results, failures, settings, changes and open questions, one per line with the
+transcript line it came from. A session that grew gets a second file, `<source>_<id>_2.md`; the newer file wins.
+
+Agents do not read these files at the start. They read `knowledge/`, and `find` searches the findings when they need
+detail. A finding is what a session said, so check it against the files before relying on it.
+
 ## Entries
 
 ```markdown
