@@ -1,4 +1,5 @@
-"""Transcript sources. SOURCES maps each source name to its module, in candidate order (codex, claude, copilot).
+"""Transcript sources. SOURCES maps each source name to its module, in candidate order (codex, claude, copilot,
+antigravity).
 
 A source is one module here that provides this interface (a new source adds a module and one SOURCES entry):
   NAME                        str, e.g. "codex": the "source" of its candidates and of its output files.
@@ -11,6 +12,6 @@ A source is one module here that provides this interface (a new source adds a mo
   title(c, st, ctx)           -> str or None. Source title, tried before the first-user-text fallback.
 """
 
-from . import claude, codex, copilot
+from . import antigravity, claude, codex, copilot
 
-SOURCES = {"codex": codex, "claude": claude, "copilot": copilot}
+SOURCES = {"codex": codex, "claude": claude, "copilot": copilot, "antigravity": antigravity}

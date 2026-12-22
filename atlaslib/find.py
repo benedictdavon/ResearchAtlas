@@ -467,7 +467,7 @@ STATUS_RE = re.compile(
     re.I,
 )
 LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s")
-CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot):[^\]\s]+[^\]]*\]")
+CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot|antigravity):[^\]\s]+[^\]]*\]")
 
 
 def classify_status(line):

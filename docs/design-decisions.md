@@ -713,3 +713,26 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   separate label keeps that uncertainty visible.
 - **Alternatives:** label them `USER` (hides the weaker evidence); accept every origin-less record (would admit
   injected reminders, interruptions and compaction summaries).
+
+## D56. Read Google Antigravity's own transcript logs (2026-12-22)
+
+- T3 Code can run Antigravity as a provider. It gives Antigravity a private data folder, where Antigravity writes a
+  plain JSONL log per conversation and a small SQLite index with titles, workspaces and parents.
+- **Decision:** add an `antigravity` source that reads the logs and, read-only, that index. Strip the instructions T3
+  adds to prompts. Attribute messages as in D55. A subagent links to its parent conversation.
+- **Failure:** the working folder exists only in the index. If the index cannot be read, skip its sessions with a
+  warning and keep earlier output as stale (D36), because selection by project would be wrong.
+- **Limits:** conversations without a JSONL log are not indexed; older desktop versions stored only opaque files.
+  `retrieve`, `instructions` and `tool-result` stay limited to their verified providers.
+- **Alternatives:** read T3's own database, which names the sender of every message (the roadmap forbids reading the
+  live database: it is private, changes between versions, and also stores login sessions); decode the `.pb` files
+  (opaque).
+
+## D57. Recognize prompts that T3 Code writes itself (2026-12-22)
+
+- D55 relied on T3's sender note. Four automatic prompts have none: results of delegated tasks, pull request updates,
+  and two messages after a server restart. They were labelled as the user's.
+- **Decision:** match T3's full fixed opening words, only at the start of a prompt, and label it
+  `T3 TOOL MESSAGE (not the user)`. As in D55, text can remove authority and never grant it.
+- A bare `Continue where you left off.` stays the user's: people type it, and it carries no instruction to misattribute.
+- **Limit:** new T3 wording needs a new pattern. Until then such a prompt shows as `USER (via T3)`.

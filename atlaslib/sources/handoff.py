@@ -57,6 +57,13 @@ NOTE_CHARS = 300  # bounded diagnostic excerpt
 # T3 Code puts this note in front of a prompt that an agent, a tool or a scheduled task sent (D55).
 SENDER_NOTE = "[T3 Code:"
 NOT_USER = "T3 TOOL MESSAGE (not the user)"
+# Prompts T3 Code writes itself, without that note (D57). Matched only at the start and by T3's full fixed wording.
+AUTOMATIC_RE = re.compile(
+    r"Delegated task node:\S+ \("
+    r"|Update on pull request #\d+ \(https?://\S+\), which T3 Code is watching for you:"
+    r"|Note: the T3 server restarted, and this background work was cancelled before it finished\."
+    r"|Continue where you left off\. Your last turn was cut short, so a command or other action it started "
+)
 
 
 @dataclass(frozen=True)
@@ -137,8 +144,9 @@ def classify_text(text):
 
 
 def sent_by_tool(text):
-    """True when T3 Code's own note says the prompt was not typed by the user."""
-    return text.lstrip().startswith(SENDER_NOTE)
+    """True when T3 Code's note or its fixed automatic wording shows that the user did not type the prompt."""
+    text = text.lstrip()
+    return text.startswith(SENDER_NOTE) or bool(AUTOMATIC_RE.match(text))
 
 
 def excerpt(text):
