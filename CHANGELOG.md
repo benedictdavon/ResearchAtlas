@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
 - Optional `codex_archived_sessions` source for archived Codex rollouts (D53).
 
 ### Fixed
+- Keep prompts typed in T3 Code for Claude sessions, as `USER (via T3)`; they were dropped, with their titles and
+  project mentions. Messages that T3 marks as sent by an agent or tool are labelled as not the user, in Claude
+  and Codex sessions. Sessions are re-extracted, and affected ones show as changed since review (D55).
 - Index every file of a rewound or edited Codex thread. Files sharing a thread id used to stop extraction (D54).
 - Warn about Codex rollouts that are skipped because they cannot be read, instead of leaving a silent gap (D53).
 

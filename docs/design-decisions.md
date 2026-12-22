@@ -698,3 +698,18 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   The later file names the thread as its parent; the first file has no forward link.
 - **Alternatives:** keep only the newest file (loses the history before the rewind, which that file only references);
   merge the files into one session (line citations would no longer point into one raw file).
+
+## D55. Attribute prompts submitted through T3 Code (2026-12-22)
+
+- T3 Code drives Claude Code through its SDK. Those prompts have no `origin`, so the human-origin rule (D39) dropped
+  every user message, title and mention of such sessions, and showed only the agent's side.
+- **Decision:** accept the provider metadata that identifies them (`entrypoint: "t3-code"`, `promptSource: "sdk"`, no
+  origin, not meta, not a compaction summary, main session) under a separate label, `USER (via T3)`. It counts as a
+  user message, and the reading commands return the label as `source_role`.
+- **Other senders:** T3 puts a `[T3 Code: ...]` note before prompts from agents, tools and schedules. Label these
+  `T3 TOOL MESSAGE (not the user)` for Claude and Codex, and never count them as user guidance. This text can only
+  remove authority, never grant it, so D35's rule that text does not decide authority still holds.
+- **Limit:** a T3 version that did not write the note leaves no way to tell an agent's prompt from the user's. The
+  separate label keeps that uncertainty visible.
+- **Alternatives:** label them `USER` (hides the weaker evidence); accept every origin-less record (would admit
+  injected reminders, interruptions and compaction summaries).

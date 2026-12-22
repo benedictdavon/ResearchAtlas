@@ -24,7 +24,8 @@ from atlaslib.transcript_io import open_transcript, plain_name
 #   4: scoped Claude subagent identities (D49)
 #   5: acknowledge empty Copilot chat stubs (D50)
 #   6: recover complete records behind leading NUL padding (D52)
-PARSER_REVISION = 6
+#   7: prompts submitted through T3 Code, and T3's sender note (D55)
+PARSER_REVISION = 7
 
 
 def extract_fingerprint(cfg):

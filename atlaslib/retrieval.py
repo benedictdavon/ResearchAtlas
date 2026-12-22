@@ -460,7 +460,7 @@ def _session_results(cfg, query, terms):
                     "section": turn["section"],
                     "timestamp": turn["stamp"],
                     "scope": "root session selected by cwd under project.roots",
-                    "source_role": "USER",
+                    "source_role": turn["source_role"],
                     "boundary": "D35",
                     "handoff": turn.get("handoff", {}),
                 },

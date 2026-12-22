@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from atlaslib.core import under, work_paths
+from atlaslib.core import USER_LABELS, under, work_paths
 from atlaslib.extract import extract_fingerprint
 
 SUBJECT = re.compile(
@@ -185,7 +185,7 @@ def indexed_user_sections(
             headings = list(HEADING.finditer(text))
             for i, match in enumerate(headings):
                 stamp, label = match.groups()
-                if label != "USER":
+                if label not in USER_LABELS:
                     continue
                 count += 1
                 end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
@@ -210,7 +210,7 @@ def indexed_user_sections(
                         "session_id": sid,
                         "section": i + 1,
                         "end": row.get("end") or "",
-                        "source_role": "USER",
+                        "source_role": label,
                         "boundary": "D35",
                         "handoff": handoff,
                         "text": body,

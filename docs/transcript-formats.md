@@ -164,6 +164,11 @@ Determined from `session_meta.payload`:
   blocks, a handoff after another text block, or conflicting human and meta flags produce an ambiguity diagnostic.
   A non-meta subagent's first origin-less task can be labelled `TASK (from parent)`. An origin-less root handoff
   remains an unverified lead, including its search snippet. Provider storage can vary across versions.
+- **T3 Code prompts (D55).** T3 Code submits prompts through the SDK, so Claude Code records no origin for them. In a
+  main session, a non-meta record without origin that has `entrypoint: "t3-code"` and `promptSource: "sdk"` is kept
+  as `USER (via T3)` and counts as a user message. If its text starts with T3's `[T3 Code: ...]` sender note, an
+  agent, tool or scheduled task sent it: it is kept as `T3 TOOL MESSAGE (not the user)` and never counts as one. The
+  note rule also applies to Codex user messages.
 - **Dropped user records:** any other origin (e.g. `task-notification`, `peer`: hand-backs whose content the subagent
   file already holds), and human text starting with `[Image: `, `Base directory for this skill:`,
   `<local-command-caveat>`, `<command-name>`, `<local-command-stdout>`.
@@ -322,7 +327,8 @@ User message:
 | Shape | Treatment |
 |---|---|
 | Inline, every check passes, human origin (Claude) or user role (Codex) | Only the text after `User message:` is the user message: filtered, truncated to `[limits].user_text`, titled, counted and path-scanned as usual. The replayed items are dropped and counted (`t3_replayed_items`). |
-| Inline, Claude record with no `origin` and not `isMeta` | `UNVERIFIED LEAD (T3 handoff without origin)` section with the suffix: not a user message, no path hits, no mention selection; counted as an unverified lead. |
+| Inline, Claude record that T3 Code submitted (D55) | As above, labelled `USER (via T3)`, or `T3 TOOL MESSAGE (not the user)` when the new text starts with a sender note. |
+| Inline, any other Claude record with no `origin` and not `isMeta` | `UNVERIFIED LEAD (T3 handoff without origin)` section with the suffix: not a user message, no path hits, no mention selection; counted as an unverified lead. |
 | Inline in a subagent's first origin-less record | `TASK (from parent)` with the suffix only. |
 | Codex context item, then the declared number of historical items | All dropped and counted; the sequence ends at the declared count or at the first unrelated message, which is parsed normally. A short sequence is ambiguous. |
 | Anything that starts like an envelope but fails a check (unknown strategy, no coverage line, missing or repeated notice, item count different from the notice, two `User message:` delimiters, empty suffix), or a historical item outside a sequence | Nothing is written; an `ambiguous` diagnostic with a reason and a bounded tail excerpt goes to the session index. |

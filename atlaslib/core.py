@@ -431,6 +431,10 @@ def note_ts(st, ts):
     st["last_ts"] = ts
 
 
+USER_VIA_T3 = "USER (via T3)"  # typed in T3 Code; Claude Code itself records no human origin for it (D55)
+USER_LABELS = ("USER", USER_VIA_T3)
+
+
 def heading(st, label, ts, text, limit, counts=True, scan=True):
     """Write one '### <ts> <label>' section with truncated text. Scans full text for paths unless scan=False
     (an unverified lead must not add path hits or select the session by mention)."""
@@ -450,7 +454,7 @@ def heading(st, label, ts, text, limit, counts=True, scan=True):
     st["open_agent"] = label.startswith("AGENT")
     if counts:
         st["n_text"] += 1
-    if label in ("USER", "TASK (from parent)"):
+    if label in (*USER_LABELS, "TASK (from parent)"):
         st["n_user"] += 1
         if st["first_user"] is None:
             st["first_user"] = text

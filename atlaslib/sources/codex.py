@@ -273,6 +273,8 @@ def codex_message(st, ts, pl, lim):
             if label == "USER" and st.get("spawned") and not st.get("task_done"):
                 label = "TASK (from parent)"
                 st["task_done"] = True
+            if label == "USER" and handoff.sent_by_tool(text):
+                label = handoff.NOT_USER
             limit = lim["subagent_result"] if label == "SUBAGENT RESULT" else lim["user_text"]
             heading(st, label, ts, text, limit)
     elif role == "assistant":
