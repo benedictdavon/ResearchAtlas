@@ -736,3 +736,57 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   `T3 TOOL MESSAGE (not the user)`. As in D55, text can remove authority and never grant it.
 - A bare `Continue where you left off.` stays the user's: people type it, and it carries no instruction to misattribute.
 - **Limit:** new T3 wording needs a new pattern. Until then such a prompt shows as `USER (via T3)`.
+
+## D58. Read sessions without routine steps, and only what is new (2026-12-22)
+
+- In 37 real sessions, tool steps were 41% of the condensed text. The prompts also ask agents to read a changed
+  session completely, so a long session that gains one message is read again in full.
+- **Decision:** add `read`. It replaces runs of routine steps with a marker that keeps their line numbers and the files
+  changed, caps the visible commands, and never touches text from the user or the agent. `--new` starts after the part
+  a review covered, with the last reviewed request and final answer as context.
+- **Safety:** a command is routine only when every part is on a short list of reading, searching, listing and status
+  commands, under both POSIX and PowerShell quoting. Unknown commands, writes, redirects, substitutions and commands
+  cut inside a quote stay visible. The condensed file is unchanged and still searched in full.
+- **Read marks:** how far a review read is stored in the generated `work/` folder, checked by digest. `refresh` records it
+  for the sessions it lists, so one that grows before `mark-reviewed` keeps its place. The committed
+  ledger keeps its format. Without a valid mark, the whole session is shown.
+- **Measured:** 23% less text over the 37 sessions; among the largest, from 1% (mostly prose) to 34%. In a small paired test
+  (4 sessions, 25 key facts each, two sets of notes per version, blind judge), notes from the full text held 77.8% of
+  the facts and notes from the shorter view 77.5%, for 29% fewer input tokens.
+- **Limits:** four sessions cannot rule out a loss of ten points or more; three of the four scored slightly lower. Notes
+  from both versions missed about a fifth of the facts; the 900-word limit may cause that, and may hide a difference. The
+  consolidation prompts still ask for the full text.
+- **Alternatives:** hide every command (41% less, but drops experiments, commits and settings); drop progress updates
+  too (loses reasons and dead ends, and the end of interrupted sessions).
+
+## D59. One findings file per session (2026-12-22)
+
+- Consolidation kept only what the knowledge files had room for. In a trial on 4 sessions, extracted claims held 57% of
+  the key facts, so a later question often meant reading a session again. The prompt also asked for one lookup per path,
+  and each step sends the whole conversation again.
+- **Decision:** an agent reads one session in one step and writes everything worth asking about later to
+  `projects/<project>/findings/<source>_<id>.md`. The knowledge files stay short and are written from the findings.
+  `find` searches both. A session that grew gets a second file for its new part, so no record is rewritten.
+- **Script instead of model:** `check-claims` fills in the path statuses and checks the citations, and reports text
+  shaped like a password or key. For a relative path only "exists" is shown, because "missing" may mean that it was
+  relative to another folder.
+- **Read once, write once, measured** (4 sessions, 2 runs each, the earlier claims prompt): 80% fewer tokens processed,
+  27% lower cost, the same recall (57%).
+- **Findings, measured** (Sonnet, blind judge, 25 key facts per session, pass rule fixed before the runs):
+
+  | Prompt | Sessions per agent | Recall, 4 known sessions | Recall, 3 new sessions |
+  |---|---|---|---|
+  | Claims | 4 | 57% | |
+  | Claims | 1 | 72% | 70% |
+  | Findings | 4 | 84.5%, 86.5% | |
+  | **Findings** | **1** | **93.5%, 95.5%** | **91%** |
+
+  Both changes help, the prompt more. With one session per agent, findings had at most 1.6 unsupported claims per 100
+  and lost no critical fact. They are a fifth to a quarter as long as the condensed sessions. One session per agent
+  costs about 22% more than four together ($1.30 against $1.06 at API prices).
+- **Limits:** seven sessions from two projects, one model, and one run for the new sessions. The judge and the fact
+  lists come from the same model. The trial measured what the files contain, not whether an agent later finds the right line.
+- **After the trial:** the prompt no longer asks the model to join relative paths (it did not), and gained the paragraph
+  on sessions that were logged before. That paragraph and the digest step were not tested.
+- **Unchanged:** `claim-extraction.md`, which the evaluations replay. `initial-build.md` and `digest.md` did change, so a new
+  replay is not directly comparable with the earlier ones.

@@ -35,15 +35,18 @@ sessions. Future agents will read it to find datasets, paths and research histor
 1. **Plan.** Group the sessions by research topic, usually the experiment folder of the session's `cwd`. Keep a
    session together with its subagents and forks (`parent_id`). Measure the condensed text per group (`wc -c`).
    Ask the user which datasets or topics matter most, and cover those first and in full depth.
-2. **Read the sessions.**
-   - **Small project** (≤ ~10 sessions and ≤ ~400 KB in total): read every condensed file yourself, completely.
-   - **Larger project:** pack the groups into batches of ≤ ~400 KB without splitting a group. Give each batch to a
-     subagent with `<prompts>/claim-extraction.md`, naming the batch and its condensed files in the task. Each
-     writes cited candidate claims to `work/<project>/claims/<batch>.md`. With many batches, have subagents merge
-     the claims of one research track each with `<prompts>/digest.md` into `work/<project>/digests/<track>.md`.
+2. **Log each session once** in `projects/<project>/findings/<source>_<id>.md` (D59). Later questions are answered from
+   these files, so the session is not read again.
+   - Get a session's file parts with `researchatlas read <source>:<id> --parts`. Give a subagent the parts, the file
+     to write and `<prompts>/session-findings.md`. One session per subagent; several together lose detail. Without
+     subagents, do them yourself, one session at a time.
+   - Run `researchatlas check-claims <file>` on each. Fix the lines it reports; remove a password or key first.
+   - Then read the findings files, not the transcripts. With more than ~400 KB of them, have subagents merge those of
+     one research track each with `<prompts>/digest.md` into `work/<project>/digests/<track>.md`.
 3. **Read the primary sources.** The research repo's handoff or summary documents, and for each experiment that
    matters its folder's README and results files. Note datasets they mention that no session covered.
-4. **Write the knowledge files** in `projects/<project>/knowledge/`, in this format:
+4. **Write the knowledge files** in `projects/<project>/knowledge/`, in this format. Keep them short: what an agent
+   needs before it starts. Detail stays in the findings, where `find` reaches it.
    - `datasets.md`: one `##` section per logical dataset: name and aliases, type, verified paths with roles (raw
      data, references, labels, configs), database tables if any, caveats, sources.
    - `experiments.md`: one `###` entry per experiment that matters: status first (current / superseded by X /

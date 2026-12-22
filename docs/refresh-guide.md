@@ -92,14 +92,16 @@ say:
 With a pip install, the prompt files aren't in the atlas home; point the agent at your downloaded copy instead
 ([getting-started.md](getting-started.md#4-build-the-first-knowledge-base)).
 
-The agent reads the new sessions, checks the experiment folders' own result files (sessions are leads, not truth),
+The agent first logs each new session in its own file under `projects/demo_project/findings/` (D59): every decision,
+request, result, failure, setting and change that someone may ask about later. It then checks the experiment folders' own result files (sessions are leads, not truth),
 updates `datasets.md`, the `experiments_<track>.md` files, `recipes.md`, `decisions.md` and `open_questions.md` with
 citations, marks superseded results, fixes broken paths, and puts anything it can't settle in `open_questions.md`.
-With many sessions (more than ~10, or more than ~400 KB of condensed text) it splits them into batches for subagents.
+Subagents log one session each, so many sessions can be done in parallel.
 Sessions started in the atlas home are never indexed (D16), so the update session doesn't count as research.
 
 **4. Review** (your part, ~5–10 min)
-- `git diff projects/` shows exactly what changed in the knowledge.
+- `git diff projects/` shows exactly what changed in the knowledge. The findings files are a detailed record to search,
+  not to proofread.
 - New questions for you appear in `projects/demo_project/knowledge/open_questions.md` §1. Answer them in chat; the
   agent applies the answers.
 

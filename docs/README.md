@@ -27,7 +27,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 |------|----------|
 | [background.md](background.md) | Why ResearchAtlas exists, the kind of project it was built for, and what hasn't been tested |
 | [architecture.md](architecture.md) | Goal, non-goals, layout, the transcript-source interface and the generated data files |
-| [design-decisions.md](design-decisions.md) | Decision log (D1–D52): what was decided, alternatives, and why. Code comments cite these numbers |
+| [design-decisions.md](design-decisions.md) | Decision log (D1–D59): what was decided, alternatives, and why. Code comments cite these numbers |
 | [roadmap.md](roadmap.md) | Deferred components and the trigger that would justify building each |
 
 ### Evaluation
@@ -61,8 +61,9 @@ Give these to a coding agent started in the atlas home.
 |--------|-----|
 | [initial-build.md](prompts/initial-build.md) | Build the first knowledge base from all indexed sessions |
 | [incremental-update.md](prompts/incremental-update.md) | Apply a refresh report to the knowledge files |
-| [claim-extraction.md](prompts/claim-extraction.md) | Subagent task: extract cited claims from a batch of sessions |
-| [digest.md](prompts/digest.md) | Subagent task: condense the claims of one research track into a digest |
+| [session-findings.md](prompts/session-findings.md) | Subagent task: log everything worth keeping from one session |
+| [digest.md](prompts/digest.md) | Subagent task: condense the findings of one research track into a digest |
+| [claim-extraction.md](prompts/claim-extraction.md) | Earlier batch prompt, kept because the evaluations replay it |
 
 ## Design principles
 
@@ -75,6 +76,6 @@ Give these to a coding agent started in the atlas home.
    `[copilot:<id8> <date>]` or `[file:<path>]`.
 5. **Python 3.11+, stdlib only.** After changing `atlaslib/`, run
    `python -m unittest discover -s tests` (synthetic data only, a few seconds).
-6. `work/` is generated and gitignored. `projects/<project>/knowledge/` and
+6. `work/` is generated and gitignored. `projects/<project>/knowledge/`, `projects/<project>/findings/` and
    `projects/<project>/reviewed_sessions.jsonl` are the curated product. This public repo ignores `projects/`
    because it holds your research; keep it in a private repo or a private fork.

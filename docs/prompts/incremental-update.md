@@ -43,15 +43,23 @@ knowledge files when you need them.
 **Steps**
 0. **Atlas feedback first.** The report's "Atlas feedback" section lists lines where an agent that used the atlas
    corrected it. Check each against the files and fix the knowledge (cite the session). False positives are possible.
-1. **List the work.** From the report, take the new and changed sessions. Group them by experiment folder (the `cwd`
-   in each condensed file's header). Keep a parent and its subagents/forks together.
-   - **Small** (≤ ~10 sessions and ≤ ~400 KB condensed in total, `wc -c`): read them yourself, completely.
-   - **Large:** pack the groups into batches of ≤ ~400 KB and give each batch to a subagent with
-     `<prompts>/claim-extraction.md`, naming the batch `<YYYYMMDD>_<group>` and its condensed files in the task. It
-     writes cited claims to `work/<project>/claims/<batch>.md`. Then merge the claims yourself.
+1. **Log each session once** in `projects/<project>/findings/`, one file per session (D59). Later questions are
+   answered from these files, so the session is not read again. For every new or changed session in the report:
+   - Get its file parts: `researchatlas read <source>:<id> --parts`, or `--new --parts` for a changed session.
+   - Give a subagent `<prompts>/session-findings.md`, the parts, and the file to write: `<source>_<id>.md`, or for a
+     changed session the next free `<source>_<id>_2.md`, `_3.md`, saying that it was logged before. One session per
+     subagent; several together lose detail. Without subagents, do them yourself, one session at a time.
+   - If `--new` says it is showing all of the session, log it as new and replace its earlier files.
+   - Run `researchatlas check-claims <file>`. It adds path statuses and reports citations that cannot be opened and
+     text that looks like a password or key. Fix those lines; remove a secret first.
+   - Skip only sessions without content (a test, a greeting), and say so in your report.
+
+   Then read the new findings files, not the transcripts, grouped by experiment folder (the session's `cwd`). Open a
+   transcript only at a cited line (`researchatlas read <id> --lines 120-160`) to settle a doubt or a conflict.
 2. **Check against the files.** For each experiment touched, open its folder and its results files. Note the status
    (complete / in progress / abandoned), the conclusion, and the key numbers with their source file.
-3. **Update the knowledge files.**
+3. **Update the knowledge files.** Keep them short: what an agent needs before it starts. Detail stays in the findings,
+   where `find` reaches it.
    - `experiments_<track>.md` (`experiments.md` is only the hub and index): update the experiment's one `###` entry
      (purpose, data, method, result, status, sources), or add one if it is new. Put the current status first. When a
      result replaces an earlier one, keep the old one and mark it **superseded** (with date and by what). Don't
@@ -77,7 +85,7 @@ knowledge files when you need them.
      OK" must be 0, or only paths you marked `✗`.
    - Spot-check with `researchatlas find <new topic>`.
 7. **Report to the user.**
-   - Sessions covered, by topic. The main knowledge changes, especially superseded results.
+   - Sessions covered, by topic, and their findings files. The main knowledge changes, especially superseded results.
    - Paths fixed. Questions added.
    - Sessions you skipped and why (e.g. no research content).
    - Commit only when asked.

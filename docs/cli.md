@@ -23,7 +23,9 @@ Windows, so a saved report can always be read back by `mark-reviewed`.
 | [`paths`](#paths) | Aggregate harvested paths and verify them on disk |
 | [`refresh`](#refresh) | `extract` + `paths`, then report what the knowledge base needs to catch up on |
 | [`mark-reviewed`](#mark-reviewed) | Record sessions as covered by the knowledge base |
-| [`find`](#find) | Search knowledge, verified paths and condensed sessions |
+| [`read`](#read-d58) | Print one session without routine steps, or only what is new since its review |
+| [`check-claims`](#check-claims-d59) | Add path statuses to a findings file and check its citations |
+| [`find`](#find) | Search knowledge, logged findings, verified paths and condensed sessions |
 | [`state`](#state) | Check the working-memory pages (`CURRENT_STATE.md`, `handovers/`) |
 | [`facts`](#facts-d46) | Query or append manually reviewed, cited temporal facts |
 | [`retrieve`](#retrieve-d47) | Combine source-checked knowledge, session, tool-observation and temporal retrieval |
@@ -126,6 +128,44 @@ sessions. `--note` stores a note with each row.
 
 Any unknown, ambiguous or (with `--report`) unlisted id aborts the whole command without writing (exit 2).
 
+## `read` (D58)
+
+```
+researchatlas read SESSION [--full] [--new] [--part N | --parts] [--lines FIRST-LAST]
+```
+
+Prints one condensed session. `SESSION` is `<source>:<id prefix>` or a bare prefix that names one session.
+
+By default, routine steps are replaced by a marker with their line numbers, for example
+`- [3 routine steps hidden, lines 210-212; changed: src/a.py]`. A step is routine when every part of it only reads,
+searches, lists or checks status. Anything else stays visible, including commands the classifier does not know;
+visible commands are capped at 200 characters. Text from the user and the agent is never shortened.
+
+| Option | Meaning |
+|---|---|
+| `--full` | Keep every step |
+| `--new` | Only what was added since `mark-reviewed`, after the last reviewed request and final answer as context. If the reviewed part changed, or was reviewed before this option existed, the whole session is shown and the reason is printed |
+| `--part N` | One part of about 28,000 characters, cut at section headings, for tools that shorten long output. Without it, a long session starts by saying how many parts it has |
+| `--parts` | List the file parts (`<file> offset N limit N`) that cover the session, or with `--new` its new part, for an agent's own Read tool |
+| `--lines 210-212` | Print those lines of the condensed file unchanged |
+
+The condensed file is never changed, and `find` still searches all of it.
+
+## `check-claims` (D59)
+
+```
+researchatlas check-claims FILE
+```
+
+Checks one findings or claims file written by an agent, and rewrites it with fresh path statuses.
+
+- Each path in a `paths:` field gets `✓exists`, `✗missing` or `?…` from the last `paths` or `refresh` run. A relative
+  path is looked up in the session's folder and the project roots below it, and is marked only when it exists there.
+- Reported on stderr: a finding without a citation, a session that is not indexed, a date or line number that does not
+  match the session, and text shaped like a password, key or token. The secret itself is never printed.
+
+Exit 1 when there is a problem to fix.
+
 ## `find`
 
 ```
@@ -133,13 +173,15 @@ researchatlas find WORD ... [--limit N] [--per-session N] [--ranked]
 researchatlas find --current WORD ... [--limit N]
 ```
 
-Case-insensitive search in three groups, each limited to `N` results (default 10):
+Case-insensitive search in four groups, each limited to `N` results (default 10):
 
 1. **Knowledge:** `knowledge/*.md` split into Markdown sections. A section matches when all words occur in it or its
    heading path; sections with one line containing all words rank first. Prints `file:line  heading path` and up
    to three matching lines (D26).
-2. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
-3. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
+2. **Findings:** single logged findings in `findings/*.md` that contain the words; the session title counts too. Most
+   matching words first, then newest. The group is absent when there are no findings files (D59).
+3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
+4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.
 
 Two experimental options change the knowledge and session groups (D30). Without them the output is unchanged.

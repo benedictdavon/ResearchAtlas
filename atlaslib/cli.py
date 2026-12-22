@@ -13,6 +13,8 @@ Subcommands (see docs/cli.md):
   observations incrementally update, read or search compact project-scoped tool observations (D43)
   facts     record and query cited project facts by effective time and knowledge time (D46)
   retrieve  combine verified project evidence from selected retrieval strategies (D47)
+  read      print one condensed session without routine steps, or only what a review has not covered (D58)
+  check-claims  fill in path statuses and check citations in a claims file (D59)
   find      search knowledge/ (by section), paths.jsonl and condensed sessions
   state     check the working-memory pages (CURRENT_STATE.md, handovers/); read-only (D33)
 
@@ -26,6 +28,7 @@ from importlib import resources
 from pathlib import Path
 
 from atlaslib import __version__, temporal
+from atlaslib.claims import cmd_check_claims
 from atlaslib.copilot_import import cmd_import_copilot
 from atlaslib.core import HOME_ENV, ConfigError, default_home, load_config
 from atlaslib.extract import cmd_extract
@@ -34,6 +37,7 @@ from atlaslib.instructions import cmd_instructions
 from atlaslib.observations import MAX_SEARCH_LIMIT, cmd_observations
 from atlaslib.paths import cmd_paths
 from atlaslib.publication import access
+from atlaslib.reading import cmd_read
 from atlaslib.refresh import cmd_refresh
 from atlaslib.retrieval import DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET, cmd_retrieve
 from atlaslib.review import cmd_mark_reviewed
@@ -227,6 +231,19 @@ def main(argv=None):
     p.add_argument("--branch", help="exact branch scope for facts")
     p.set_defaults(func=cmd_retrieve)
 
+    p = sub.add_parser("read", help="print one condensed session, by default without its routine steps (D58)")
+    p.add_argument("session", help="<source>:<id prefix> or a bare id prefix")
+    p.add_argument("--full", action="store_true", help="keep every step")
+    p.add_argument("--new", action="store_true", help="only what was added since the session was marked reviewed")
+    p.add_argument("--part", type=int, metavar="N", help="one part of a long session, about 28,000 characters")
+    p.add_argument("--parts", action="store_true", help="list the file parts (offset, limit) that cover the session")
+    p.add_argument("--lines", metavar="FIRST-LAST", help="print these lines of the condensed file unchanged")
+    p.set_defaults(func=cmd_read)
+
+    p = sub.add_parser("check-claims", help="fill in path statuses and check the citations of one claims file (D59)")
+    p.add_argument("file", help="claims file written by an extraction worker")
+    p.set_defaults(func=cmd_check_claims)
+
     p = sub.add_parser("find", help="search knowledge/, paths.jsonl and condensed sessions (docs/cli.md, find)")
     p.add_argument(
         "term",
@@ -279,8 +296,20 @@ def main(argv=None):
         print(f"researchatlas: {exc}", file=sys.stderr)
         return 2
     try:
-        if args.cmd in {"extract", "paths", "refresh", "mark-reviewed", "find", "instructions", "observations"}:
-            with access(cfg["project"]["work_dir"], write=args.cmd not in {"find", "instructions"}):
+        if args.cmd in {
+            "extract",
+            "paths",
+            "refresh",
+            "mark-reviewed",
+            "find",
+            "read",
+            "check-claims",
+            "instructions",
+            "observations",
+        }:
+            with access(
+                cfg["project"]["work_dir"], write=args.cmd not in {"find", "read", "check-claims", "instructions"}
+            ):
                 return args.func(cfg, args) or 0
         return args.func(cfg, args) or 0
     except (OSError, ValueError) as exc:

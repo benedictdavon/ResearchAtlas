@@ -27,7 +27,8 @@ coding agent following written prompts:
 |---|---|---|
 | `extract` | CLI | agent transcripts → condensed sessions, session index, per-session path hits |
 | `paths` | CLI | path hits → `paths.jsonl` with on-disk status |
-| Synthesis | agent ([prompts](prompts/)) | condensed sessions, verified paths, the research repo's own files → `knowledge/*.md` |
+| Logging (D59) | agent ([prompt](prompts/session-findings.md)) | one condensed session → `findings/*.md`, checked by `check-claims` |
+| Synthesis | agent ([prompts](prompts/)) | findings, verified paths, the research repo's own files → `knowledge/*.md` |
 | `refresh` | CLI | everything above + review ledger → report of what the knowledge base is missing |
 | Update | agent ([prompt](prompts/incremental-update.md)) | report → updated `knowledge/*.md`, then `mark-reviewed` → ledger |
 | `find` | CLI | knowledge, paths, sessions → ranked matches for agents |
@@ -44,6 +45,7 @@ mechanically, means every fact in the knowledge base can be traced to a session 
 ├── projects/
 │   └── <project>/
 │       ├── reviewed_sessions.jsonl   # review ledger (D25)
+│       ├── findings/             # one detailed record per session, searched by `find` (D59)
 │       └── knowledge/            # curated, agent-facing output (knowledge-format.md)
 └── work/                         # generated, re-creatable
     ├── copilot_import/workspaceStorage/   # Copilot chat mirror written by import-copilot (D24)
@@ -69,6 +71,8 @@ ResearchAtlas/
 │   ├── refresh.py                # the refresh report
 │   ├── review.py                 # review ledger, mark-reviewed
 │   ├── find.py                   # section-aware search
+│   ├── reading.py                # `read`: one session, shorter or only what is new (D58)
+│   ├── claims.py                 # `check-claims`: path statuses, citations, secrets (D59)
 │   ├── copilot_import.py         # receives uploads from tools/copilot_sync.py
 │   ├── config.example.toml       # template written by `researchatlas init`
 │   └── sources/                  # codex.py, claude.py, copilot.py behind a small registry (D23)

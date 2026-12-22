@@ -101,6 +101,33 @@ def find_knowledge(kdir, words, home):
     return hits
 
 
+def findings_dir(cfg):
+    """Per-session findings files, beside the knowledge folder (D59)."""
+    return Path(cfg["project"]["knowledge_dir"]).parent / "findings"
+
+
+def find_findings(folder, words, home):
+    """Logged findings that contain every word, counting the session title: (rank key, file label, line, heading,
+    text), most matching words first, then newest."""
+    hits = []
+    for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+        title = heading = ""
+        for n, line in enumerate(md.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+            if line.startswith("# "):
+                title = line.lower()
+            elif line.startswith("## "):
+                heading = line[3:].strip()
+            elif line.startswith("- ") and heading:
+                low = line.lower()
+                own = sum(w in low for w in words)
+                if own and all(w in low or w in title for w in words):
+                    date = max(re.findall(r"\d{4}-\d\d-\d\d", line), default="")
+                    key = (-own, [-ord(c) for c in date], md.name, n)
+                    hits.append((key, os.path.relpath(md, home), n, heading, line))
+    hits.sort(key=lambda h: h[0])
+    return hits
+
+
 def find_paths(path, words):
     """paths.jsonl records whose path contains every word: existing first, then most sessions."""
     if not path.is_file():
@@ -366,7 +393,8 @@ def cmd_find(cfg, args):
         sess = search_sessions(
             wp["sessions_dir"], words, cfg["home"], ranked=ranked, per_session=per_session, stats=stats
         )
-    if not (know or paths or sess):
+    logged = find_findings(findings_dir(cfg), words, cfg["home"])
+    if not (know or paths or sess or logged):
         print(
             f"No match for '{' '.join(args.term)}' in the atlas. "
             "Don't guess a path; ask the user or search the filesystem."
@@ -392,6 +420,11 @@ def cmd_find(cfg, args):
             for _, n, text in best:
                 print(f"      :{n}  {snippet(text, shown_words)}")
         more(len(know), args.limit)
+    if logged:
+        print(f"== findings: {len(logged)} logged findings (from past sessions; check files before relying on them)")
+        for _, rel, n, heading, text in logged[: args.limit]:
+            print(f"  {rel}:{n}  [{heading}]  {snippet(text[2:], shown_words)}")
+        more(len(logged), args.limit)
     if paths:
         print(f"== paths.jsonl: {len(paths)} matching paths (existing first, most sessions first)")
         for r in paths[: args.limit]:
