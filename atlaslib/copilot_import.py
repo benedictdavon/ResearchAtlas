@@ -3,7 +3,6 @@
 import filecmp
 import json
 import os
-import posixpath
 import re
 import shutil
 import stat
@@ -13,6 +12,7 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
+from atlaslib import path_text
 from atlaslib.core import under
 from atlaslib.extract import cmd_extract
 from atlaslib.sources.copilot import _folder_path
@@ -42,7 +42,9 @@ def import_archive(archive, destination, project):
                 cwd = _folder_path(doc.get("folder")) if isinstance(doc, dict) else None
                 if not cwd:
                     raise ValueError(f"Missing workspace folder URI: {info.filename}")
-                cwd = posixpath.normpath(cwd)
+                cwd = path_text.normalize(cwd)
+                if not cwd:
+                    raise ValueError(f"Workspace folder is not an absolute path: {info.filename}")
                 roots = project["roots"] + project.get("cwd_also", [])
                 if not under(cwd, roots) or under(cwd, project.get("exclude_cwd", [])):
                     raise ValueError(f"Workspace is outside the configured project selection: {cwd}")

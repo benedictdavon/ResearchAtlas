@@ -18,6 +18,7 @@ Stdlib only. Nothing outside the chosen folder is read or written.
 import argparse
 import contextlib
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -88,7 +89,9 @@ def codex_session(world, sid, ts, cwd, user, cmd, output, answer):
 
 
 def claude_session(world, sid, ts, cwd, user, command, output, answer):
-    path = world / "agents/claude/projects" / cwd.replace("/", "-") / f"{sid}.jsonl"
+    # Claude Code names a project folder after its cwd with every non-alphanumeric character replaced by "-"
+    # (`/home/a/b` -> `-home-a-b`, `C:\Users\a` -> `C--Users-a`).
+    path = world / "agents/claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd) / f"{sid}.jsonl"
     base = {"timestamp": ts, "cwd": cwd, "sessionId": sid, "version": "2.0.1"}
     tool_use = {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": command}}
     result = {"type": "tool_result", "tool_use_id": "toolu_1", "content": output}
@@ -199,7 +202,9 @@ def later_session(world, bs):
 
 
 def write_config(world, home, bs):
-    agents = world / "agents"
+    # TOML basic strings treat a backslash as an escape, so paths are written with forward slashes; Windows reads them
+    # as the same paths (D37).
+    agents, home, bs, world = (p.as_posix() for p in (world / "agents", home, bs, world))
     config = f"""\
 [sources]
 codex_sessions = "{agents}/codex/sessions"
@@ -234,8 +239,8 @@ subagent_result = 3000
 abbreviations = {{ BS = "{bs}", ARCH = "{world}/archive" }}
 new_path_min_sessions = 1
 """
-    home.mkdir(parents=True)
-    (home / "config.toml").write_text(config, encoding="utf-8")
+    Path(home).mkdir(parents=True)
+    (Path(home) / "config.toml").write_text(config, encoding="utf-8")
 
 
 def install_knowledge(home):
@@ -244,6 +249,8 @@ def install_knowledge(home):
     dest.mkdir(parents=True)
     for md in sorted((HERE / "knowledge").glob("*.md")):
         shutil.copy(md, dest / md.name)
+    # Working memory (docs/working-memory.md): one handover per active task, outside search and cited-path scans.
+    shutil.copytree(HERE / "knowledge" / "handovers", dest / "handovers")
     return dest
 
 
@@ -293,8 +300,10 @@ def main():
         run(home, "refresh", stdout=report)
         run(home, "mark-reviewed", "--report", str(report), "--note", "initial knowledge base")
 
-        heading("3. A new agent session asks where the labels are")
+        heading("3. A new agent session starts: it checks the working state, then asks where the labels are")
+        run(home, "state")
         run(home, "find", "labels")
+        run(home, "find", "--current", "evaluation", "split")
 
         heading("4. A week later: the raw recordings move to the archive share, and a new session records it")
         later_session(world, bs)

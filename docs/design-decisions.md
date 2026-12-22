@@ -237,3 +237,434 @@ the original project.
 - **Why:** a pip install has no writable code folder to keep data next to, and one home folder is easier to back up,
   version in a private repo and point agents at than an XDG split. The uploader (D24) runs `python -m atlaslib` from
   the home, so it works with either layout.
+
+### D30 — Experimental ranked and multi-hit `find`
+- **Why:** on a 50-question LongMemEval-S development set, legacy `find` (every word as a substring of one message,
+  one line per transcript) recovered 0.58 of the annotated evidence turns, against 0.85 for BM25 over the same
+  condensed messages. Messages holding the second half of a two-fact answer were lost because a transcript showed
+  one line, and any message missing one query word was invisible.
+  [Phase 2 report](memory-retrieval-phase2.md)
+- **Decision:** `--per-session N` shows up to N matching messages per transcript. `--ranked` scores knowledge
+  sections and session messages with Okapi BM25 (k1 1.2, b 0.75, word tokens, a short function-word stoplist, IDF
+  over the searched group) and accepts any section or message with a positive score. Paths keep the all-words
+  rule, so exact path lookups behave as before. Both are off by default; the legacy code path is untouched and its
+  output is byte-identical. The new modes skip the header block above a transcript's first message, whose title
+  repeats that message.
+- **Alternatives:** an embedding or hybrid ranker (needs a model and an index, against the stdlib-only rule);
+  ranked mode as the default (not until it is validated on held-out data and on research-project histories).
+- **Status:** experimental. The default changes only after held-out validation.
+
+### D31 — Context allocation stays an agent and harness policy, not a CLI feature
+- **Why:** Phase 2's evaluation harness reserved half of a 20 KB reader context for curated knowledge, which was
+  suspected of starving transcript evidence. Production `find` has no such budget: it prints ranked snippets and the
+  agent decides what to open. On the 50 LongMemEval development cases, giving curated text only the space it uses
+  (curated first up to half, transcripts fill the rest) scored 39/50 against 37/50, without significance. Removing
+  the 3-messages-per-transcript cap mattered more: complete multi-fact coverage rose from 0.59 to 0.79–0.86. Curated
+  text added no measurable accuracy on that personal-chat benchmark, but it added provenance, and on a synthetic
+  research history it alone answered a status question. [Phase 3 report](memory-allocation-phase3.md)
+- **Decision:** no allocator, packing mode or default change in the CLI. The evaluation harness models allocation
+  as configuration (`evaluation/longmemeval/phase3.py`), with deterministic reassignment as the preferred rule wherever
+  a budget exists. The curated layer and the curation prompts stay unchanged.
+- **Alternatives:** a `find --pack BYTES` context mode (adds production surface before any held-out evidence); an
+  LLM-based allocator (no observed failure needs it); dropping the curated layer (not justified by a benchmark that
+  does not score provenance or status).
+- **Status:** revisit after the holdout (protocol in the Phase 3 report). The missing no-match signal in ranked
+  `find` was fixed by D32.
+
+### D32 — Ranked `find` reports term coverage
+- **Why:** ranked mode (D30) accepts any section or message that shares one word with the query. Asked for a dataset
+  that was never recorded ("april recordings"), it printed March results, and the default mode's "No match … don't
+  guess a path" signal was lost. The repository benchmark scores exactly this ([benchmark.md](benchmark.md), A6). The
+  cause is not the ranking but missing coverage information: the output never said which query words a hit
+  contained, or that a word occurs nowhere.
+- **Decision:** in ranked mode, `find` first names query words that occur in no knowledge section, path or session
+  message (`Not in the atlas: ...`), and repeats the don't-guess advice. If every word occurs somewhere but no single
+  result holds them all, it says so. Each knowledge section and session message it prints is labelled
+  `[lacks: ...]` with the query words it misses. Ranking, matching and the default mode are unchanged. The ranking
+  functions take an optional `stats` dict for the coverage data and return exactly what they returned before, so
+  evaluation contexts are byte-identical (checked on all 400 Phase 3 development contexts).
+- **Alternatives:** require a minimum share of query words per hit (would hide useful partial matches and needs a
+  tuned threshold); weight rare words more (BM25 already does, and ranking was not the defect); fall back to the
+  all-words rule (loses D30's recall gains).
+- **Status:** active for `--ranked`. Ranked mode stays experimental (D30).
+
+### D33 — Working memory: a coordinator-owned state page and owner-written task handovers
+- **Why:** a T3 provider switch, a model switch or a new thread can omit or replay history. In an isolated test of
+  T3's handover selection, a seed and split stated early were dropped from a 100-message thread, and a short
+  checkpoint kept them ([findings](project-memory-findings.md) §1). Durable knowledge pages say what is known, not
+  what is in flight, who owns it or what the next safe step is.
+- **Decision:** `knowledge/CURRENT_STATE.md` (one page, written only by the designated coordinator) and
+  `knowledge/handovers/<task-id>.md` (one page per task, written only by its owner), as `Key: value` lines with a
+  fixed status vocabulary in which only `verified` means the acceptance checks were observed. A single writer per
+  file is the concurrency control; the `Revision` field detects, and does not prevent, a stale merge. Handovers
+  live in a subfolder, so `find` and cited-path checks (top-level `*.md` only) never include them. `researchatlas
+  state` is a read-only lexical check; nothing in the CLI writes these pages. Rules: [working-memory.md](working-memory.md).
+- **Alternatives:** a lock file or write service (no observed collision with one coordinator; roadmap); a SQLite task
+  table (D3); recursive search over handovers (would mix private in-flight notes into answers); generating the
+  state page from transcripts (would turn old "running" observations into current facts).
+- **Limits:** the check cannot see whether a job is alive, whether a cited artifact supports a claim, or whether an
+  agent followed the procedure; the last is measured separately (P6).
+
+### D34 — `find --current`: an opt-in lookup of explicitly labelled current decisions
+- **Why:** default and ranked `find` show the three best-matching lines of a section. With one current line and
+  three superseded lines that repeat the query words, both modes showed only the superseded lines
+  ([findings](project-memory-findings.md) §2, reproduction R1). The entries were labelled correctly; the search
+  hid the usable answer because older rows had more matching words.
+- **Decision:** `find --current` reads only top-level `knowledge/*.md`. A line is a status only when it starts with
+  `Current:`, `Superseded:`, `Rejected:`, `Proposed:` or `Uncertain:` (plain or bold, after at most one list
+  marker), outside fences, headings and quotes. A section answers only when its single `Current` line plus the
+  heading path contains every query word; the label is not scored and no other line may supply a word. Two current
+  lines are a conflict. Matches that need historical or unlabelled lines are listed separately with the words the
+  current entry lacks. Missing citations are labelled `unverified`. Nothing is chosen by date, file name, word
+  count or provider.
+- **Alternatives:** demoting `Superseded` lines in the default ranking (changes D26/D30 output that evaluations and
+  agents depend on); inferring status from dates or "superseded by" prose (guesses); a status database (D3).
+- **Status:** opt-in and experimental. Default, ranked and multi-hit `find` are byte-identical
+  (tests/test_legacy_snapshots.py). In the offline evaluation it added one held-out pass for agents that read only
+  search output and none for agents that open the top section, short of the pre-registered two
+  ([project-memory-evaluation.md](project-memory-evaluation.md)); promotion waits for a live trial. It does not detect two differently worded headings that describe one decision;
+  several answers trigger a note instead.
+
+### D35 — Separate T3 Code handoff replay from fresh user text before anything else reads it
+- **Why:** T3 Code puts earlier turns in front of the new prompt (`<history>\n\nUser message:\n<new text>`) or
+  injects them as separate Codex items. With an 18,000-character history and an 8,000-character user-text limit,
+  the Claude and Codex readers kept the old instruction and cut off the new correction, and an origin-less Claude
+  record lost both ([findings](project-memory-findings.md) §3, reproduction R2). Replayed text also fed titles,
+  user counts, path hits and mention-based project selection.
+- **Decision:** one pure classifier (`atlaslib/sources/handoff.py`) labels text `ordinary`, `inline`, `replay` or
+  `ambiguous` using the formats at T3 Code 4a68c84103da. A split is trusted only when the whole envelope checks out:
+  known strategy, coverage line, exactly one notice, the declared number of historical items, exactly one
+  delimiter, non-empty suffix. Claude and Codex readers then keep only the live suffix; whether it is a user message
+  still comes only from provider metadata (Claude `origin.kind`, `isMeta`; Codex role). Replay is never written,
+  counted, titled, path-scanned or used for selection. Origin-less inline text is kept as a labelled unverified
+  lead. Ambiguous text becomes an index diagnostic that `refresh` shows on every run, with a bounded excerpt outside
+  every searchable file.
+- **Alternatives:** truncating from the end instead of the start (keeps the correction but still indexes the
+  history as the user's words); a T3 database reader (the plan forbids the private database, roadmap P7);
+  deduplicating by text across sessions (would merge distinct real repetitions).
+- **Limits:** shapes are from source and synthetic fixtures; how Codex records injected items in rollouts is
+  assumed. A user who pastes a perfect envelope loses its history part from the condensed text (counted as inline).
+  Claude text blocks inside list content remain unread, as before.
+
+### D36 — Extraction cache keys include a parser revision and a settings fingerprint
+- **Why:** `extract` reused a session when the raw file's size and mtime were unchanged. A parser fix such as D35
+  does not touch the transcript, so an upgraded atlas would have kept serving the old, damaged condensed text; a
+  configuration change had the same blind spot, including for cached negative results.
+- **Decision:** `PARSER_REVISION` (in `extract.py`, bumped with any change to condensed output) plus the source
+  settings, project selection rules, path roots and limits are hashed with canonical JSON and SHA-256 into a
+  16-hex `fingerprint` stored on every `sessions.jsonl` and `unselected.jsonl` row. A missing or different
+  fingerprint means re-parse. The atlas home and work/knowledge folders are not part of it. Review status is
+  untouched: an unchanged condensed file keeps its digest and its review; changed text becomes pending.
+- **Failure recovery (same decision):** a transcript that fails to parse no longer disappears from the index with its
+  outputs deleted. A previously indexed session keeps its last good record and files, flagged `stale` with the error,
+  and a stale record is never reused as fresh. `extract` exits 1, and `refresh` then prints `INCOMPLETE` with no
+  session lines, so a failed run can never be used as a review report.
+- **Line endings:** a review recorded over a CRLF condensed file (Windows before D37) still matches the same text
+  written with LF, so the D37 line-ending change does not reopen unchanged reviews. Found by rehearsing a rollback
+  against the prior release on Windows.
+- **Rehearsed:** cold, warm and forced runs give identical outputs; an old-format cache and an empty cache upgrade to
+  the same index; the prior release (488ee3d) still answers `find` from an untouched baseline copy.
+
+### D37 — Paths are interpreted by their own flavor; verification is bounded on every host
+- **Why:** on native Windows, 61 test records failed and one errored (findings §4). Three were functional:
+  `under("C:\lab\run\metrics.csv", ["C:\lab"])` was false, harvesting that file kept only `C:\lab`, and
+  verifying any path raised WinError 10093 because `select` was called on a pipe, so `paths` and `refresh` could not
+  run at all. Every POSIX path in a transcript was also normalised with the host's `os.path` into `\mnt\...`.
+  Redirected output crashed on `✓` (cp1252), and file listings were sorted case-insensitively.
+- **Decision:** `atlaslib/path_text.py` classifies a path as POSIX, Windows drive or UNC and normalises and compares
+  it with `posixpath` or `ntpath`, never the host's rules; it never touches the filesystem. Windows/UNC keys are
+  case-insensitive, POSIX keys case-sensitive; membership is component-bounded; relative, drive-relative and device
+  paths are rejected; different flavors never match and nothing maps `C:` to `/mnt/c`. With only POSIX roots the
+  harvesting regex is the pre-D37 one; Windows/UNC roots add a grammar for either slash, escaped backslashes, quoted
+  names with spaces and decoded `file:` URIs. Verification refuses a foreign flavor (`unreachable`, no probe), keeps
+  the POSIX `select` helper, and on Windows reads the same helper through a thread and a queue with the same deadline,
+  one timeout bucket per drive or share. Generated text is LF and index paths use `/` on every host, so a session has
+  the same digest on Windows and POSIX. CLI output is UTF-8.
+- **Measured:** 100 existing and 100 missing local files verify in a median 0.065 s and 0.061 s on Windows 11
+  (Python 3.12.9) and 0.024 s on WSL (3.14.4), so one process per path was not needed.
+- **Alternatives:** running everything under WSL (does not translate Windows paths inside transcripts); automatic
+  drive mapping (guesses identity; deferred until a fixture needs an explicit, validated mapping); one helper per
+  path (correct but slower, and no simpler once deadlines and cleanup are handled).
+- **Limits:** case-insensitive Windows comparison can merge two names in a case-sensitive Windows folder. A
+  `//server/share` text is always UNC. A path in a knowledge file with spaces must be quoted inside the backticks.
+  A Windows atlas built before D37 re-baselines its review digests once (CRLF became LF); before D37 `refresh` could
+  not run on Windows, so such atlases are unlikely.
+
+## D38. Publish session evidence together
+
+Stage changed transcripts, path hits and index files in the generated work directory. Record planned replacements
+and move prior files to backups before installing changes. Removing the journal commits the publication. A failed
+install rolls back. If the process dies, the next writer rolls back before proceeding and readers refuse a pending
+journal. A local OS lock serializes cooperating writers and protects CLI readers. This preserves legacy filenames
+and avoids copying every unchanged transcript. Exact tool lookup and combined retrieval acquire the lock inside
+their bounded worker. The outer retrieval worker protects nested tool scans to avoid taking the Windows lock twice.
+The derived path list stays hidden after changes until rebuilt.
+An unavailable previously indexed provider root keeps its prior outputs stale. An explicit source removal or
+deletion under a healthy source retires its outputs. Colliding short IDs expand to full identities.
+
+This protocol covers cooperating local processes and process interruption. It makes no power-loss, mixed-version
+writer or cross-machine locking guarantee. Keep work directories local and separate per environment. Never run
+older writers against the same work directory during migration.
+
+## D39. Check project membership and prompt origin before selection
+
+Regexes find possible mentions. Compare normalized paths to configured project roots before promoting a session.
+For sensitive projects disable mention selection and restrict additional working directories. Treat a human text
+array as a single prompt after removing external context. Keep provenance when displaying an unattributed lead.
+Bump the parser revision to invalidate stale positive and negative caches.
+
+## D40. Keep continuity checks short and verify small artifacts on request
+
+An explicitly expanded knowledge section avoids duplicate snippets and a second file read by the agent.
+A brief state report omits information already read in the shared pages. Both are opt-in. Check revision validity,
+closure consistency and conflicting fields. Running and waiting are previous observations. Require fresh runner
+evidence before action. Optional digest pins use a time-limited helper and a 1 MiB file limit. A changed digest
+calls for investigation and never authorizes a retry or a change of scope.
+
+## D41. Offer ordered coding guidance as an explicit read
+
+Use the existing project index and condensed user sections. Rank concrete coding conventions
+before general discussion and restore chronological order after packing. A paired MemoryCode
+development run improved applicable-rule compliance, especially on long histories, but did
+not improve the number of perfect tasks. Production uses longer source labels and stricter
+filters. Keep the feature opt-in. Do not infer authority from recency, persist tool outputs,
+rewrite code automatically or change ordinary search. No migration or rollback of data is needed.
+
+## D42. Retrieve exact tool results only when requested
+
+Use provider call IDs to pair one Codex or Claude Code action with its result from the current project-indexed
+source. Require a unique, ordered pair in a fresh, identity-matched transcript under the configured source root.
+Require the session cwd to be under `project.roots`; mention-only sessions and extra working directories are not
+eligible. Cite provider session and source line for the pair and every earlier candidate. Label literal identifier
+reuse as observed evidence, and label lexical overlap separately as an inferred candidate.
+
+Keep retrieval opt-in and transient. Do not add tool output to the normal condensed index or retain it in a new
+store. JSON-encode bounded UTF-8 output, mark transcript text as untrusted, and fail closed for ambiguous IDs,
+stale or redirected files, malformed records, mismatched session metadata and oversized output. A one-shot reader
+process bounds source access to 60 seconds. A durable compact observation index and standing guidance can be
+evaluated later against this source-linked lookup. No model call, raw path argument, migration or change to
+`extract` and `find` is needed.
+
+## D43. Keep compact tool observations; search transcript content only on demand
+
+- **Why:** D42 proves exact retrieval when a provider call ID is already known, but does not help find a relevant
+  action from a task description or query across sessions and providers.
+- **Decision:** add opt-in `observations update`, `observations read` and `observations search`. Each CLI operation
+  runs the existing incremental extraction first, then uses D42's project selector, strict JSONL reader, identity
+  checks and one-shot timeout. Persist only a bounded source/session/call reference, a constrained tool label,
+  result size/type, an explicit error-flag state and a structured integer exit status. Search ranks transient action
+  and result fields with length-normalized BM25-style term frequency and corpus IDF, weighs action evidence twice as
+  strongly, and boosts exact adjacent query-token pairs. Unicode casefolding, common identifier splits and numeric
+  tokens (including single digits) support long task questions and precise references. It emits matching source
+  references and scores, never excerpts, query text or transcript bodies. Search returns only a unique complete
+  provider pair from the current project snapshot, so its call ID can be passed to D42 for exact evidence.
+- **Incremental refresh:** warm `update`/`read` stream-hash recent source files before parsing. When the source
+  digest and a hash of index provenance (cwd, source identity, kind and raw path) match, reuse cached summary rows
+  without decoding JSON. A digest/provenance change triggers the strict parser. Each session's canonical summary
+  digest binds the scope, source digest, provenance digest, summary fields and schema revision; an integrity failure
+  stops the operation. Search still parses eligible transcript text transiently. Successful publication atomically
+  replaces one deterministic JSON file and drops removed/excluded/out-of-window sessions. A failed read or write
+  leaves the previous complete file in place but returns no observation result.
+- **Alternatives:** store excerpts or full results (rejected because they retain sensitive prompt/tool content);
+  use an embedding or model service (rejected because search must stay offline, bounded and source-verifiable);
+  append events incrementally (rejected because source removal, exclusions, malformed partial files and same-stat
+  rewrites require snapshot reconciliation).
+- **Limits:** `work/tool-observations.json` uses schema v2 and a digest of work/source roots and project selection;
+  no raw path is stored. Its cache rows include SHA-256 source/provenance fingerprints and a canonical, source-bound
+  summary integrity digest. Prior v1 body-free indexes are ignored and rebuilt after a successful refresh. It caps
+  at 256 recent sessions, 48 pairs per session and 8 MiB; results are capped at 64 KiB. Search accepts 128 useful
+  terms/512 tokens/8 KiB, is lexical, covers Codex and Claude Code only, and refuses more than 100,000 tool events
+  or 10,000 matching call IDs. Warm update/read read each selected recent source for hashing but skip JSON parsing
+  when the content and provenance are unchanged; same-size rewrites are still detected. Search parses the current
+  source snapshot. The one-shot reader has D42's 60-second deadline and 512 MiB project ceiling. Recency orders
+  display only; it does not establish authority. Tokenization does not stem words or segment CJK text. Standing
+  guidance remains deferred.
+
+## D44. Offer opt-in standing guidance without resolving rules by recency
+
+- **Why:** D41 makes historical user excerpts easy to review, but it cannot say which statements are project-wide,
+  tentative, task-local, superseded or in conflict. Picking the latest matching sentence would silently cancel
+  unrelated guidance and confuse parallel tasks.
+- **Decision:** add `instructions --standing` and a deterministic `analyze_standing(turns)` API. Reuse the current
+  index and condensed `USER` sections for Codex roots, Claude roots and selected Copilot chat/agent/transcript
+  sessions. Require the current extraction fingerprint, provider/session/header identity and `selected_by=cwd`;
+  honor configured project roots and exclusions. Do not read raw transcripts, create another store, call a model,
+  execute guidance or alter the existing chronological `instructions` default.
+- **Authority and scope:** `Standing:`, `Standing instruction:`, `Project-wide:` and clear natural project scopes
+  such as `For this project` or `Going forward` establish project-wide rules. A plain directive is tentative;
+  `Tentative standing instruction:` marks it explicitly. `Task-local:` and clear current-task wording stay local.
+  D35 attribution decides which USER sections are eligible; tool and assistant sections never supply rules.
+- **Changes:** each displayed rule gets a stable content-and-scope ID. `Replace <id>: <wording>`, `Retract <id>:`
+  and `Exception to <id> for <condition>: <wording>` preserve the full change text, condition and provider citation.
+  Exceptions remain grouped with their target through byte-budget packing. An unknown target stays unresolved.
+  Multiple replacements from one version, replacement cycles, opposite directives and overlapping alternatives are
+  shown as conflicts with no current choice. A later timestamp alone never replaces a rule.
+- **Alternatives:** promote every imperative automatically (rejected because prompts often contain one-off work);
+  require a separate handwritten project file for every rule (rejected because the existing index carries source
+  evidence); infer changes with a model or semantic database (rejected because the view must be offline, bounded
+  and reproducible).
+- **Limits:** candidate and scope cues are English text patterns, and conflict checks are lexical/conservative.
+  Ambiguous or unrecognized wording can remain tentative or unresolved; readers must inspect the cited user turn.
+  Output is opt-in, review-only and bounded in UTF-8 bytes. This supersedes D43's deferral of standing guidance;
+  it does not change normal extraction or search.
+
+## D45. Attribute standing statements conservatively and keep conflict groups compact
+
+- **Why:** synthetic D44 regressions showed that an inline T3 diagnostic could hide a live correction, a project
+  prefix change could leave two exclusive values marked current, reported examples could be mistaken for rules, and
+  loose topic-word links could pull unrelated instructions into one conflict component. Large outputs also spent
+  too much of their byte budget on repeated labels and unspecified requests.
+- **Decision:** read only the D35-produced attributed USER sections under `project.roots`; do not drop unrelated live
+  USER turns just because a session has handoff diagnostics, and do not extend standing selection to `cwd_also`.
+  Preserve diagnostics as evidence metadata. Attribute by paragraph before sentence splitting. Advice questions,
+  reported or quoted examples, pasted material and examples from elsewhere do not create rules. Named task-only
+  directions remain task-local. Adjacent `Unless`/`Except` continuations attach to their one preceding rule even
+  without shared topic words; unclear multi-rule attribution stays unresolved. An unresolved narrow directive only
+  blocks a rule when its action and specific subject match.
+- **Conflict and output:** precompute directive action, subject and literal-value features, then compare candidates
+  through bounded token buckets. Alternatives that differ in selected literal values on the same subject and
+  operation become conflicts; timestamps never choose a winner. Generic adjectives do not create links. Render
+  project rules and coherent conflict components before unspecified requests, keep full histories and exceptions
+  atomic at the UTF-8 budget, deduplicate evidence references, avoid duplicate labels and write CLI pipe output as
+  UTF-8 on Windows.
+- **Alternatives:** keep excluding the whole session on a handoff diagnostic (rejected because D35 already separates
+  live text from replayed history); let any shared topic word connect groups (rejected because generic words create
+  large false conflicts); rank different values by time (rejected because parallel sessions are not votes); retain
+  one-off requests at the same priority as project constraints (rejected because they crowd the bounded screen).
+- **Limits:** matching is deterministic, lexical and conservative, not semantic. Unrecognized or ambiguous changes
+  remain visible as unresolved or conflict material. The view remains read-only and changes neither D35 extraction
+  nor D41's default chronological excerpts.
+
+## D46. Record reviewed facts with explicit effective and knowledge time
+
+- **Why:** chronological excerpts and standing labels cannot answer what a cited decision said at a past effective
+  time, what was known by a separate cutoff, or whether two project claims conflict. Selecting the newest statement
+  would erase history and can leak later knowledge into an earlier answer.
+- **Decision:** add an opt-in `facts` CLI and reusable temporal API backed by one JSONL ledger in the configured
+  project's knowledge directory. Claims carry a stable event ID, subject/predicate/value, exact task/branch scope,
+  recorded time, inclusive start, exclusive end, evidence ID and citation. Corrections explicitly supersede prior
+  claim IDs; retractions are separate cited events. Timestamps require seconds and timezone and normalize to UTC.
+  Queries filter by `known_at` before validating visible event links, then resolve effective intervals. Unlinked
+  overlapping values remain conflicts regardless of recorded time. Project, task and branch scope pairs are exact;
+  nothing is inherited implicitly.
+- **Evidence and authority:** recording is manual and opt-in. The CLI stores the supplied citation verbatim but does
+  not open, verify or rank its target. A citation identifies a source for human review; it does not make the claim a
+  live directive. No transcript, tool result or handoff text is automatically promoted to a fact.
+- **Concurrency and output:** API and CLI writes use the same exclusive-create lock file across read, validation and
+  atomic replacement. Busy writers fail visibly and can retry; query readers see a complete prior or new ledger.
+  Output is bounded in UTF-8 bytes. Non-conflict groups may be counted as omitted, but conflict alternatives and
+  citations are required in full or the query fails.
+- **Alternatives:** choose a latest claim by timestamp (rejected because recording time is not authority); merge
+  project and branch scopes (rejected because parallel work must remain independent); extract facts from prose
+  automatically (rejected because meaning and evidence attribution require review); rely on last-writer replacement
+  (rejected because concurrent accepted claims could be lost).
+- **Limits:** the lock coordinates cooperating API/CLI writers on a shared local filesystem with atomic exclusive
+  file creation, including Windows and WSL processes using the same path. Network or redirected filesystems,
+  direct edits and non-cooperating writers are outside the guarantee. A hard process termination can leave a lock
+  file; after verifying no writer remains, an operator removes it manually. Atomic replacement does not guarantee
+  survival across power loss. Citations are not verified, and temporal intervals express the curator's asserted
+  dates rather than independently establishing them. Invalid UTF-8, malformed JSON, or a missing/ambiguous
+  `recorded_at` cannot be classified by a cutoff and makes the query fail closed.
+
+## D47. Fuse opt-in retrieval strategies and verify source references
+
+- **Why:** D26/D30 search provides broad lexical recall, while D41–D46 add narrower evidence with stronger scope,
+  provenance and time rules. Returning one strategy alone can miss a complementary match; trusting a stored citation
+  without reopening its source can surface stale, redirected or edited evidence.
+- **Decision:** add an opt-in `retrieve` CLI and reusable `retrieve` / `compare_strategies` APIs. Independently
+  rank curated knowledge, current root USER sections and D43 observations. BM25 recall and all-term/phrase precision
+  rank candidates within each strategy; reciprocal-rank fusion compares strategy ranks, never raw scores with
+  incompatible scales. Reparse matching configured Codex/Claude root sessions and compare their D35 body plus
+  indexed time, scope, provider and handoff metadata with the current source. For explicit tool-observation searches,
+  discover pairs with D43, then verify at most 100 candidates in one strict D42 source scan; compare whole-source
+  SHA-256 digests and exact call/session/line references. Return metadata and citations only. D46 groups retain exact
+  effective and recorded times, exact scope, alternatives, withdrawals and conflicts. One UTF-8 budget covers the
+  full JSON report, metadata and citations; conflict groups stay atomic.
+- **Source checks:** generated file citations use `[file:<path>:<1-based-line>]`; `#heading` citations remain
+  supported. Relative paths resolve only inside configured knowledge/project roots, ambiguous matches and redirected
+  ancestors are rejected. Generated session citations use `[codex|claude:<full-id>#<USER-section>]`; current root
+  selection, provider configuration, exclusions and replay filtering still apply. Legacy dated session references
+  are accepted only when they resolve uniquely. Manual file citations contain no historical digest, so verification
+  confirms only that their current file/line/heading exists. Unsupported citations remain unverified. Source
+  existence and citation resolution never establish claim truth.
+- **Alternatives:** merge snippets from existing `find` output (rejected because it includes broader, less scoped
+  session content and does not check current sources); persist retrieved bodies (rejected because D43 already has a
+  body-free store and D42 is the explicit exact-content route); scan tools on every search (rejected because tool
+  discovery is opt-in); select a latest D46 value (rejected because time and exact-scope conflict semantics must be
+  preserved).
+- **Limits:** retrieval remains lexical, English-token based and offline. It ranks at most 2,000 USER turns spanning
+  at most 100 distinct root sessions; D43 returns at most 20 candidates. One retrieval worker has a 150-second
+  deadline; D43 and D42 source scans retain their 60-second deadlines and existing 256 MiB/file, 512 MiB/project
+  transcript limits. Knowledge reads cap each file at 4 MiB and the set at 32 MiB. Citation checks cap each file at
+  8 MiB and unique fact citations at 512 (including no more than 100 tool citations per batch). Copilot session
+  retrieval, paraphrases and claim-truth validation are not included. A D43 search may refresh its existing
+  body-free observation snapshot; other strategies add no store or default behavior change.
+
+## D48. Freeze controlled retrieval contexts and import results as data
+
+- **Why:** priority 6 needs equal histories, questions and UTF-8 budgets before evidence is scored. Benchmark-specific
+  answer flows cannot establish retrieval coverage, and executing third-party adapters would make an offline
+  comparison difficult to audit.
+- **Decision:** add an offline evaluator under evaluation/memory_experiments/controlled.py. Normalize each history
+  to stable source IDs, scope/history IDs, roles, and optional speaker/timestamp metadata; normalize each query to a
+  stable question ID. Freeze chronological, recency, BM25 and the real D41 selector with deterministic history,
+  query and budget digests. Read evidence labels only through a separate scoring input. Check every context hash,
+  source excerpt, citation, budget byte, setting, row key and cohort before scoring. Report retrieval coverage and
+  paired outcomes separately from downstream answers.
+- **Interoperability:** imports contain JSON data only. An imported context must match the frozen history, question,
+  budget, source citations and complete question set. A downstream score binds the history, question, budget,
+  retrieval settings and context digests. All systems share reader and judge settings. Provenance distinguishes direct, imported and
+  published artifacts. New outputs always use fresh directories.
+- **Alternatives:** execute adapters supplied by other systems (rejected because code execution obscures the evidence
+  boundary); translate legacy answer scores to new contexts (rejected because outcomes are context-specific); claim
+  D47 parity from a flat common history (rejected because D47 requires indexed, source-verified atlas evidence).
+- **Limits:** the benchmark adapters read prepared public development artifacts only. AMA-Bench retrieval labels
+  cover explicit step references in the question. MemoryCode does not annotate evidence turns, so its retrieval
+  coverage remains unknown. D41 sees user-role evidence only. The harness does not run readers or judges, calculate
+  answer accuracy, execute external systems, or establish that a supplied cohort label is truthful. Hashes detect
+  changes relative to the stored manifest but are not signatures against coordinated artifact and manifest edits.
+
+## D49. Scope Claude subagent identities to the owning session (2026-12-17)
+
+- **Problem:** different Claude sessions may reuse an agent ID. A global duplicate check blocked extraction,
+  including for sessions outside project selection. Byte-identical records can still have different parents.
+- **Decision:** use `<agent-id>.<owning-session-id>` as the indexed subagent ID and resolve nested parents in the
+  same owner. Keep existing short citations when unambiguous; use scoped IDs for collisions. Exact-source reads
+  validate both the owner directory and native agent filename. Reject duplicates within a scope.
+- **Review compatibility:** reconstruct the old identity header in memory and compare the full condensed digest
+  (including the legacy CRLF variant). Recognize a legacy review only for a unique matching indexed record.
+  Unresolved legacy entries stay in the ledger and affected records without scoped reviews remain pending.
+  Refresh does not rewrite the ledger.
+- **Alternatives:** keep the first file or deduplicate by content (loses distinct parent context); derive the ID
+  from a path or content hash (changes on a move or append).
+
+## D50. Accept standalone Copilot responder metadata as an empty chat (2026-12-17)
+
+- A VS Code chat log can consist of one `kind:1` assignment to `responderUsername`, with no snapshot or messages.
+  Keep the session and its empty review digest without synthesizing history. Require the exact one-operation
+  shape; do not relax failures for malformed or unreplayable records in other logs.
+- Do not synthesize a base snapshot for arbitrary snapshotless logs: later operations may depend on missing
+  history and must still trigger an incomplete extraction.
+
+## D51. Verify line-ending-only review changes against the ledger (2026-12-17)
+
+- Older extraction read the body with universal newlines before writing LF on POSIX or CRLF on Windows. Preserving
+  the body's original line endings can give the same text a different digest, including when it contains mixed
+  CRLF, LF, and standalone CR.
+- Keep the exact condensed bytes and the ledger unchanged. If the exact digest does not match, reconstruct the two
+  older output styles and require a full review digest match and, when recorded, the matching byte count. Apply the
+  same rule after reconstructing a legacy Claude identity; it must still match only one owner (D49).
+- Do not ignore other whitespace or changes to the number of line breaks. Do not rewrite output or rebaseline the
+  ledger: either would change existing digests without evidence of what was reviewed.
+
+## D52. Recover complete records behind leading NUL padding (2026-12-18)
+
+- An interrupted write can leave a zero-filled block in front of the next complete JSONL record. A real Claude
+  session had two subagent lines with about 8 KB of NUL bytes before an intact record. Version 0.1.2 skipped them
+  silently; the strict extraction rule (D50) failed the session permanently, so `refresh` never produced a review
+  report for an atlas containing it.
+- Strip only leading NUL bytes, then require a complete JSON record. Count each recovered line and warn. A line
+  that is only NUL padding, a padded incomplete record, or a NUL inside a record still counts as malformed. The
+  strict tool-result reader (D42) applies the same rule and refuses a padding-only line.
+- Bump the parser revision so indexed sessions re-extract. Do not strip NULs elsewhere or relax other malformed
+  lines: that would hide corruption the reviewer should see.

@@ -50,6 +50,7 @@ class ConfigCase(unittest.TestCase):
         self.fake_home = self.tmp / "userhome"
         env = {k: v for k, v in os.environ.items() if k != HOME_ENV}
         env["HOME"] = str(self.fake_home)
+        env["USERPROFILE"] = str(self.fake_home)  # os.path.expanduser and Path.home() read this on Windows
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -90,8 +91,8 @@ class LoadConfigTests(ConfigCase):
 
     def test_tilde_is_expanded(self):
         cfg = load_config(self.write())
-        research = str(self.fake_home / "research")
-        self.assertEqual(cfg["sources"]["claude_projects"], str(self.fake_home / ".claude/projects"))
+        research = str(self.fake_home) + "/research"  # expanduser keeps the rest of the string as written
+        self.assertEqual(cfg["sources"]["claude_projects"], str(self.fake_home) + "/.claude/projects")
         self.assertEqual(cfg["project"]["roots"], [research + "/demo"])
         self.assertEqual(cfg["paths"]["roots"], [research, "/mnt/data"])
         self.assertEqual(cfg["knowledge"]["abbreviations"], {"D": research + "/demo"})

@@ -31,14 +31,36 @@ def condensed_file(rec, home=None):
     return os.path.normpath(Path(home or "") / cp) if cp else None
 
 
-def condensed_digest(rec, home=None):
-    """(sha, bytes) of a session's condensed transcript, or (None, None) when it has none."""
+def _condensed_bytes(rec, home):
     path = condensed_file(rec, home)
     if not path or not os.path.isfile(path):
-        return None, None
+        return None
     with open(path, "rb") as fh:
-        data = fh.read()
-    return hashlib.sha256(data).hexdigest()[:SHA_LEN], len(data)
+        return fh.read()
+
+
+def _digest(data):
+    return (hashlib.sha256(data).hexdigest()[:SHA_LEN], len(data)) if data is not None else (None, None)
+
+
+def condensed_digest(rec, home=None):
+    """(sha, bytes) of a session's condensed transcript, or (None, None) when it has none."""
+    return _digest(_condensed_bytes(rec, home))
+
+
+def _variant_matches(data, row):
+    return row.get("bytes") in (None, len(data)) and _digest(data)[0] == row.get("sha")
+
+
+def _line_endings_match(data, row):
+    """Reconstruct the old universal-newline writer's LF or CRLF output (D51)."""
+    if data is None or not row.get("sha"):
+        return False
+    lf = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if lf != data and _variant_matches(lf, row):
+        return True
+    crlf = lf.replace(b"\n", b"\r\n")
+    return crlf != lf and crlf != data and _variant_matches(crlf, row)
 
 
 def load_ledger(path):
@@ -52,21 +74,71 @@ def save_ledger(path, ledger):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         for key in sorted(ledger):
             fh.write(json.dumps(ledger[key], ensure_ascii=False) + "\n")
     os.replace(tmp, path)
 
 
-def pending_sessions(index_rows, ledger, home=None):
+def _legacy_review_matches(rec, row, home):
+    """Check the old on-disk format, including its short ID and native parent ID (D49)."""
+    if rec.get("stale") or not row.get("sha"):
+        return False
+    data = _condensed_bytes(rec, home)
+    if data is None:
+        return False
+    agent = rec["agent_id"]
+    owner = rec["owner_session_id"]
+    parent = rec["parent_id"]
+    lines = data.split(b"\n", 3)
+    heading = f"# claude:{rec['short_id']} ".encode()
+    identity = f"- id: {rec['id']} · parent: {parent}".encode()
+    if len(lines) != 4 or not lines[0].startswith(heading) or lines[2] != identity:
+        return False
+    native_parent = parent.removesuffix("." + owner) if parent != owner else owner
+    lines[2] = f"- id: {agent} · parent: {native_parent}".encode()
+    title = lines[0][len(heading) :]
+    for alias in {agent[:8], agent}:
+        lines[0] = f"# claude:{alias} ".encode() + title
+        legacy = b"\n".join(lines)
+        if _variant_matches(legacy, row) or _line_endings_match(legacy, row):
+            return True
+    return False
+
+
+def pending_sessions(index_rows, ledger, home=None, unresolved_legacy=None):
     """Split indexed sessions into (new, changed). Each item is (record, sha, bytes, reviewed row or None)."""
+    legacy_matches = {}
+    legacy_present = set()
+    index_rows = list(index_rows)
+    for rec in index_rows:
+        if rec["source"] != "claude" or "agent_id" not in rec:
+            continue
+        key = f"claude:{rec['agent_id']}"
+        if key in ledger:
+            legacy_present.add(key)
+            if _legacy_review_matches(rec, ledger[key], home):
+                legacy_matches.setdefault(key, []).append(session_key(rec))
+    legacy_reviewed = {matches[0] for matches in legacy_matches.values() if len(matches) == 1}
+    if unresolved_legacy is not None:
+        pending_legacy = {
+            f"claude:{rec['agent_id']}"
+            for rec in index_rows
+            if rec["source"] == "claude" and "agent_id" in rec and session_key(rec) not in ledger
+        }
+        unresolved_legacy.extend(
+            sorted(key for key in legacy_present & pending_legacy if len(legacy_matches.get(key, ())) != 1)
+        )
     new, changed = [], []
     for rec in index_rows:
-        sha, size = condensed_digest(rec, home)
-        row = ledger.get(session_key(rec))
+        data = _condensed_bytes(rec, home)
+        sha, size = _digest(data)
+        key = session_key(rec)
+        row = ledger.get(key)
         if row is None:
-            new.append((rec, sha, size, None))
-        elif row.get("sha") != sha:
+            if key not in legacy_reviewed:
+                new.append((rec, sha, size, None))
+        elif row.get("sha") != sha and not _line_endings_match(data, row):
             changed.append((rec, sha, size, row))
     return new, changed
 
@@ -112,6 +184,10 @@ def cmd_mark_reviewed(cfg, args):
         keys = resolve(term, index)
         if len(keys) != 1:
             errors.append(f"{term}: {'no indexed session' if not keys else 'ambiguous: ' + ', '.join(sorted(keys))}")
+            continue
+        rec = index[keys[0]]
+        if rec.get("stale") or (rec.get("condensed_path") and not Path(condensed_file(rec, cfg["home"])).is_file()):
+            errors.append(f"{term}: stale or unavailable evidence; refresh successfully before review")
             continue
         chosen[keys[0]] = term
     reported_sha = {}

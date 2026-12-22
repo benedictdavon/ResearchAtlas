@@ -23,6 +23,16 @@ from tools import copilot_sync as sync
 ROOT = "/home/user/research"
 CWD = ROOT + "/demo_project"
 HASH = "a" * 32
+ERROR_PRIVILEGE_NOT_HELD = 1314  # Windows: creating a symlink needs Developer Mode or an elevated shell
+
+
+def symlink_or_skip(case, exc):
+    """Skip only when the host lacks the privilege to create a symlink; re-raise every other error."""
+    if getattr(exc, "winerror", None) == ERROR_PRIVILEGE_NOT_HELD:
+        raise unittest.SkipTest("creating a symlink needs a privilege this Windows account lacks (WinError 1314)")
+    raise exc
+
+
 SID = "12345678-1111-2222-3333-444444444444"
 URI = "vscode-remote://ssh-remote%2Bjupyter" + CWD
 CHAT = (
@@ -241,8 +251,32 @@ class SyncTests(unittest.TestCase):
         self.destination.mkdir(parents=True)
         outside = self.tmp / "outside"
         outside.mkdir()
-        (self.destination / HASH).symlink_to(outside, target_is_directory=True)
+        try:
+            (self.destination / HASH).symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            symlink_or_skip(self, exc)
         with self.assertRaisesRegex(ValueError, "escapes"):
+            self.import_bundle()
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_escape_guard_with_a_mocked_link(self):
+        """The same guard on every host, including those that cannot create a symlink: resolve() follows a fake
+        link from the workspace folder to outside the mirror."""
+        self.workspace()
+        self.bundle()
+        self.destination.mkdir(parents=True)
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        real = Path.resolve
+        link = real(self.destination) / HASH
+
+        def follow(path, strict=False):
+            resolved = real(path, strict)
+            if resolved == link or link in resolved.parents:
+                return real(outside) / resolved.relative_to(link)
+            return resolved
+
+        with mock.patch.object(Path, "resolve", follow), self.assertRaisesRegex(ValueError, "escapes"):
             self.import_bundle()
         self.assertEqual(list(outside.iterdir()), [])
 

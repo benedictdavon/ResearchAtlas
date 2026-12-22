@@ -66,7 +66,8 @@ ResearchAtlas has been used on one project, by one person. These are open:
 - **Other synthesis models.** The knowledge base was written by a frontier model orchestrating smaller subagents.
   Quality with smaller models alone is unmeasured.
 - **Other platforms.** Real use was on a Linux server with a Windows client for Copilot Chat. CI runs the tests on
-  Linux and macOS; Windows is supported only for the uploader script.
+  Linux and macOS, and on Windows with Python 3.12. Native Windows (paths, verification, the demo) was fixed and
+  tested with synthetic data in D37; it has not been used on a real research project yet.
 - **Other agent versions.** Transcript formats are undocumented and change. Parsers were written against Codex CLI
   0.117 to 0.161, Claude Code 2.1, and the Copilot formats of late 2026
   ([transcript-formats.md](transcript-formats.md)).

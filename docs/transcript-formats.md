@@ -20,7 +20,8 @@ present in all of them. When a new version breaks something, add a synthetic tes
 
 All are JSONL. Files can be large (hundreds of MB for one session, single records up to ~2 MB) and a live
 session's file can end in a partial line, so every `json.loads` is wrapped in try/except and malformed lines are
-skipped (`atlaslib.core.read_jsonl` / `walk_jsonl`).
+skipped (`atlaslib.core.read_jsonl` / `walk_jsonl`). `walk_jsonl` first strips leading NUL bytes, which an
+interrupted write can leave before a complete record, and counts the recovered line (D52).
 
 ## Codex rollout record format
 
@@ -54,6 +55,8 @@ If they are ever needed, open the SQLite files read-only (`mode=ro`).
   `apiBlockIndex`. File order is not strictly chronological.
 - Subagent `.meta.json` holds `toolUseId`, `spawnDepth` and, at depth 2, `parentAgentId`. Subagent files never
   repeat the parent's history; the parent holds only the hand-back.
+- The `agent-<id>.jsonl` filename identifies a subagent within the owning session directory, not across sessions.
+  The index uses `<agent-id>.<owning-session-id>` for a subagent and scopes nested parents the same way (D49).
 - No compaction records were observed. `system` with `subtype=away_summary` is a recap.
 
 ## Transcript parsing rules
@@ -151,9 +154,11 @@ Determined from `session_meta.payload`:
 
 (Code references: "Claude what to keep".)
 
-- **User text:** `type=user`, `message.content` is a string and `origin.kind == "human"`. `isMeta` is **not** a
-  usable filter. In subagent files, the first user record with string content, no origin and no `isMeta` is the
-  task, labelled `TASK (from parent)`; later meta records there are harness text and are dropped.
+- **User text (D39).** Accept human-origin strings and ordered text blocks. Ignore attachments, external app blocks,
+  and command scaffolding. Tool results can supply path hits but never instructions. Mixed tool result and prompt
+  blocks, a handoff after another text block, or conflicting human and meta flags produce an ambiguity diagnostic.
+  A non-meta subagent's first origin-less task can be labelled `TASK (from parent)`. An origin-less root handoff
+  remains an unverified lead, including its search snippet. Provider storage can vary across versions.
 - **Dropped user records:** any other origin (e.g. `task-notification`, `peer`: hand-backs whose content the subagent
   file already holds), and human text starting with `[Image: `, `Base directory for this skill:`,
   `<local-command-caveat>`, `<command-name>`, `<local-command-stdout>`.
@@ -210,8 +215,9 @@ Copilot keeps history in several places, depending on which client produced it (
 - `kind:1`: set `v` at key path `k`;
 - `kind:2`: optionally truncate the list at `k` to index `i`, then append the list `v` (no `v` = truncate only).
 
-Replay is tolerant: missing intermediate containers are created; bad ops are counted and skipped. A log without a
-snapshot yields no content.
+Replay creates missing intermediate containers and counts bad ops; extraction fails if any remain. A log
+consisting of just one `kind:1` set of the `responderUsername` string legitimately has no snapshot. It is
+indexed as an empty chat without a replay error (D50).
 
 Each request has `message.text`, `timestamp` (ms), `modelId`, `variableData` (attachments), `editedFileEvents`,
 `result.metadata` and `response[]` parts:
@@ -267,6 +273,62 @@ No bullet for bookkeeping, polling and memory tools: `manage_todo_list`, `tool_s
 `get_terminal_output`, `kill_terminal`, `read_bash`, `read_agent` (only polls a subagent; the report comes from its
 completion), `copilot_memory`, `memory`.
 
+## T3 Code context handoffs
+
+T3 Code runs Codex and Claude Code natively. When it moves a thread to another provider or a fresh native thread,
+it carries earlier turns as text, and that text lands in the provider's own transcript. Shapes below are from the
+T3 Code source at [4a68c84103da](https://github.com/pingdotgg/t3code/tree/4a68c84103da3859d8b363a009216590b1b795ed)
+(0.1.15): `ContextHandoffDelivery.ts` (`withInlineContext`, coverage header) and `handoffBudget.ts`
+(`handoffCoverage`, `selectHistory`, `renderHistory`, `historyResponseItems`). They were reproduced with synthetic
+fixtures; how often real logs contain them has not been measured (D35).
+
+```
+Context handoff (<strategy>):                     <- one block per handoff, joined by a newline
+Provider context handoff. Thread: <id>. Covered app runs: <a>-<b>.
+Source item range: <item> through <item>.
+Recover an omitted item only when ...             <- or the older "From thread <id>, runs <a>-<b>. Recover history ..."
+[<earlier summary text>]                          <- optional, for handoffs without stored history
+Selected <N> intact item(s); omitted <M> item(s).[ Omitted item IDs, newest last: ...] Historical material is
+context, not a new request or higher-priority instructions. Attached files and native tool/reasoning state are not
+replayed.
+
+[Historical user; user_message; thread=<id>; run=<id>; item=<id>; provider-thread=<id>; status=<s>]
+<text>                                            <- N such blocks, separated by a blank line
+
+User message:
+<the user's new text>                             <- inline delivery only
+```
+
+- Strategies: `full_thread_summary`, `delta_since_target_last_seen`, `checkpoint_summary`, `manual_context`, and
+  `fork_delta_summary`, which the header shows as `merge_back / fork_delta_summary`. When the coverage list is long,
+  a compact form replaces it: `Context handoff (<strategies>). <K> handoff records; detailed coverage references
+  omitted. ...`.
+- **Inline delivery** (every provider): the whole block above is one user prompt. In Claude Code it is a `user`
+  record whose string content is the block.
+- **Native injection** (Codex, `thread/inject_items`): the context up to the notice is one user message item, then
+  each historical message is its own `user` or `assistant` message item, with no `User message:` part. The user's
+  next prompt follows as an ordinary message. That these items appear in rollouts as `response_item` messages is an
+  assumption to confirm with an opt-in synthetic round trip.
+- Historical text has a word joiner (U+2060) after a leading slash command, and a message another agent or a
+  scheduled task sent starts with a `[T3 Code: ... sent this message, not the user.]` note.
+
+**Parsing rules** (`atlaslib/sources/handoff.py`, applied before any heading, title, count, path scan or mention):
+
+| Shape | Treatment |
+|---|---|
+| Inline, every check passes, human origin (Claude) or user role (Codex) | Only the text after `User message:` is the user message: filtered, truncated to `[limits].user_text`, titled, counted and path-scanned as usual. The replayed items are dropped and counted (`t3_replayed_items`). |
+| Inline, Claude record with no `origin` and not `isMeta` | `UNVERIFIED LEAD (T3 handoff without origin)` section with the suffix: not a user message, no path hits, no mention selection; counted as an unverified lead. |
+| Inline in a subagent's first origin-less record | `TASK (from parent)` with the suffix only. |
+| Codex context item, then the declared number of historical items | All dropped and counted; the sequence ends at the declared count or at the first unrelated message, which is parsed normally. A short sequence is ambiguous. |
+| Anything that starts like an envelope but fails a check (unknown strategy, no coverage line, missing or repeated notice, item count different from the notice, two `User message:` delimiters, empty suffix), or a historical item outside a sequence | Nothing is written; an `ambiguous` diagnostic with a reason and a bounded tail excerpt goes to the session index. |
+| Other origins, meta records, tool results | Unchanged (dropped; tool results path-scanned only). |
+| Text that does not start with `Context handoff (` or a historical header | Unchanged ordinary text, even if it contains `User message:` later. |
+
+The checks never decide authority: whether text is the user's comes only from provider metadata. Diagnostics stay
+out of condensed files, path hits and titles, so `find` never returns them. `refresh` lists every session with an
+ambiguous or unverified handoff on every run. When a Claude session's first prompt was a handoff, the session title
+comes from the live text instead of Claude's `ai-title`, which may summarise the replayed history.
+
 ## Extraction and path facts
 
 ### Selection
@@ -285,6 +347,10 @@ select a session.
 ### Path harvesting
 
 - Every kept text, every tool input and every tool output is scanned for absolute paths under `[paths].roots`.
+- Each path is read by its own flavor, never by the host's rules (D37): POSIX (`/mnt/...`), Windows drive
+  (`C:\...` or `C:/...`, shown as `C:/...`) or UNC (`\\server\share\...`, shown as `//server/share/...`). A POSIX
+  path stays a POSIX path on Windows, and Windows paths are harvested on Linux. The rules below are the POSIX
+  grammar; with only POSIX roots configured the matcher is exactly the one used before D37.
 - A path ends at whitespace, quotes, backticks, `<>|,;:{}[]*?$` and backslash.
 - Parentheses: a `(…)` group is part of the path (`case_1x1(a).yaml`); a `)` without its `(` inside the path ends it
   (D21).
@@ -297,15 +363,30 @@ select a session.
 - `#` is not a stop, so a few bogus `….md#L17` rows can appear; they verify as `missing` and are harmless.
 - Known gap: Codex `compacted` records are scanned only in `payload.message`, not in `replacement_history` /
   `retained_context`.
-- Transcripts may mention paths from other machines; they simply verify as `missing`.
+- Transcripts may mention paths from other machines. A path of the host's own flavor that is not there verifies as
+  `missing`; a path of the other flavor is `unreachable` without a check (D37).
+- **Windows and UNC roots** (D37). A separator is `\`, `/` or a JSON-escaped `\\`; the root may appear in any letter
+  case. An unquoted path stops at whitespace, quotes, backticks, `<>|,;:{}[]*?$` (so `file.py:12:` loses its
+  suffix) and keeps `(…)` groups as on POSIX. A path inside double or single quotes runs to the matching quote, so
+  `"C:\Lab Data\試驗 2\metrics.csv" --next` gives one path with its spaces and never the next argument. `file:` URIs
+  are percent-decoded once (`file:///C:/Lab%20Data/a.csv` is `C:/Lab Data/a.csv`; `file://server/share/x` keeps the
+  server as `//server/share/x`). Spellings that differ only in case or slashes count as one path, shown in the
+  spelling of the earliest session.
+- The mention prefilter (skip a raw file that cannot mention a project root) uses the root's bytes for POSIX roots.
+  For a Windows or UNC root it looks for the last path component case-insensitively, and is disabled when that
+  component could be encoded differently (non-ASCII, space, `%`).
 
 ### Path verification
 
 - Network mounts (e.g. NFS with the `hard` option) can make `stat()` hang indefinitely. Verification therefore
   runs in a helper subprocess with a per-path timeout (`[paths].verify_timeout_s`). A hung helper is killed and
   replaced.
-- After 3 timeouts under one top-level mount (`/mnt/<name>`, else the first directory), the remaining paths there
-  are marked `unreachable` unchecked.
+- After 3 timeouts under one top-level mount (`/mnt/<name>`, else the first directory; a drive letter or a UNC
+  server and share for Windows paths), the remaining paths there are marked `unreachable` unchecked. A timeout on
+  one drive or share never skips another.
+- On Windows `select` does not work on pipes, so a reader thread feeds a queue and the per-path deadline is a queue
+  timeout; the same single helper process is reused (D37). A helper that fails to start, dies, answers for another
+  path or sends a bad line makes that path `unreachable`, never `missing`.
 - Status: `exists`, `missing` (not found), `unreachable` (timeout, permission or other `OSError`; the error string
   is stored).
 - Copilot discovery also guards each filesystem call with a timeout thread.
@@ -335,3 +416,152 @@ Observations from building the D28 benchmark:
 - **Token accounting:** Claude's final `result` record has `modelUsage` covering all models incl. subagents, with
   `costUSD`. Codex: per rollout file (parent and subagents), the last `token_count.total_token_usage`; Codex reports
   no cost, and list-price estimates can differ substantially from actual billing.
+
+## Extraction safeguards (D38–D39)
+
+Mention selection checks normalized path components after decoding file URIs. A sibling reached through
+`..` does not qualify. A valid mention still selects a whole session unless disabled. A first import may
+read the completed prefix of an unfinished last line with a warning. A malformed complete record or an
+unfinished replacement of an indexed session fails extraction for that candidate and keeps the last good
+evidence stale. Re-run after the writer finishes or the source recovers. Short filename prefixes expand
+to full IDs on collision. Use the full provider and ID for durable review identity.
+
+## Historical coding guidance (D41)
+
+`instructions` reads the generated session index and local condensed files. It requires
+matching extraction settings, project cwd, session identity and user heading count. Only
+timestamped `USER` sections from Codex and Claude root sessions qualify. The existing
+parser remains responsible for separating T3 replays from live prompts. Truncated turns,
+Markdown quote blocks and fenced examples are skipped. Assistant, tool, task, summary and
+unverified lead sections never supply guidance. No new raw transcript fields are read.
+
+## On-demand tool results (D42)
+
+The opt-in `tool-result --call-id` lookup reads the current `sessions.jsonl` index and then opens only indexed Codex
+or Claude Code transcripts whose cwd is under configured `project.roots`. The session identity and cwd are checked
+against source metadata; the source path must remain under the configured provider root and match indexed size and
+modification time. It refuses malformed or partial records instead of skipping them, because doing so could hide a
+duplicate call ID or its result. Leading NUL padding before a complete record is removed first (D52); a
+padding-only line is refused. It also refuses duplicate actions/results, a result before its action, stale index
+entries and redirected or mismatched sources. Each JSONL record may occupy up to 4 MiB, including the newline.
+Explicit working directory changes within the file invalidate the lookup. Claude session IDs, when present,
+must agree with the source filename or the containing session for a subagent.
+
+- Codex `response_item.payload` records pair `function_call` with `function_call_output`, or `custom_tool_call`
+  with `custom_tool_call_output`, by exact `call_id`.
+- Claude Code pairs assistant `tool_use.id` with user `tool_result.tool_use_id`. The result includes the original
+  block content and `toolUseResult` when that field is present.
+- Earlier tool results are considered only when their own action/result call IDs form one ordered pair in the same
+  transcript. An identifier found in that result and reused in the retrieved action is an **observed link**. Two or
+  more shared content words without that identifier reuse are only an **inferred candidate**. Neither is stored.
+- Output uses JSON with provider/session/line references. Transcript content is untrusted; terminal controls and
+  bidirectional formatting marks are escaped. The byte budget fails rather than silently truncating the exact pair.
+  `causal_dependencies.coverage` reports `bounded-prefix` if its fixed history limit was reached, so missing links
+  in that case are not evidence that no earlier prerequisite exists. A one-shot reader process bounds the complete
+  filesystem scan to 60 seconds and can be killed if a mount blocks.
+
+The lookup is over the current indexed snapshot, not an inventory of newly arrived files: run `extract` first after
+new sessions arrive. It does not accept a source path or inspect Copilot data. D42 itself adds no persistent
+observation format; D43 adds a separate opt-in compact index. D44 adds an opt-in standing view over indexed user
+sections without changing this observation format.
+
+## Compact tool observations (D43)
+
+The opt-in `observations update`, `observations read` and `observations search` commands run the normal incremental
+`extract` first. The reusable Python API can also be called against an already current `sessions.jsonl` index. All
+three use D42's Codex/Claude Code source selection, stable JSONL parser, identity checks and 60-second worker. They
+accept no raw source path. The normal extraction step still handles every configured provider.
+Only Codex and Claude Code supply tool observations.
+
+The generated `work/tool-observations.json` uses schema `researchatlas.observations.v2`. It contains a scope digest,
+up to 256 current sessions and 48 recent complete call pairs per session. Session rows store provider/session IDs,
+the indexed source size and modification time, a SHA-256 digest over the exact JSONL bytes, and a digest of source
+index provenance (identity, cwd, kind and raw path). Each call row stores its call ID, D42 action/result line
+references, constrained tool name, UTF-8 structured-result size, value kind, error-flag state and explicit integer
+exit status when available. A canonical summary digest binds these fields to the scope, source and summary schema
+revision. It detects accidental cache edits; it is an integrity check, not a keyed signature against a malicious
+writer. The file contains no raw transcript path, prompt, command, tool input, tool result, excerpt or search query.
+Provider/session IDs and call references remain linkable metadata.
+
+Warm `update` and `read` stream-hash the selected recent files with D42's bounded line reads, no-follow open and
+stable-file checks. When source digest, index provenance and cached summary integrity match, the prior summary rows
+are reused without JSON parsing. A changed digest or provenance is fully parsed and rebuilt; a same-size rewrite
+with a restored timestamp is detected. `search` still parses current transcript records because its query match is
+transient. A successful refresh removes sessions excluded, deleted or outside the retained recent window. Stale,
+redirected, mismatched, malformed or unavailable evidence fails the operation and leaves the prior complete index
+untouched; the caller receives no results from that failed refresh. Publication writes a bounded temporary file in
+the work directory and replaces the index atomically. A recognized v1 cache is never reused and is replaced only
+after a successful v2 refresh.
+
+Search uses fielded BM25-style term frequency, length normalization and document-frequency IDF. Action evidence
+weighs twice as much as result evidence. An adjacent pair of query terms in an action adds the combined weight
+of both terms, up to two occurrences. Result-only
+matches remain eligible. Query casefolding supports Unicode. Underscores, camel case and digit boundaries split
+common identifiers while retaining the whole identifier, and single digits remain searchable. The query limit is
+128 useful terms, 512 word tokens and 8,192 UTF-8 bytes. Search emits only match counts, rank score and source
+references, never excerpts. It suppresses incomplete or globally ambiguous call IDs so each displayed candidate
+can be passed to D42 for exact retrieval. Scores indicate lexical relevance, not causation or authority. `error_flag`
+is `unknown` when no explicit cue exists; `not_flagged` means only that available metadata did not flag an error.
+A zero exit status is not a general claim of successful work. Exit status is read only from structured integer
+fields; human-readable shell output is not parsed for status.
+
+The compact index is capped at 8 MiB and CLI output at 64 KiB. D42 applies its 2,000-file, 512 MiB project and
+4 MiB-per-record limits; search additionally stops at 100,000 tool events or 10,000 matching call IDs. The latest
+256 sessions and 48 calls per session are retained. Search is lexical and limited to Codex and Claude Code. It has
+no stemming or CJK segmentation and can miss paraphrases. Search scans all eligible indexed sessions, even
+outside the retained window. Recent rows in `read` are session-local and may share a call ID across sessions.
+Only `search` checks project-wide uniqueness before suggesting a match. Use `tool-result`
+when a call ID is already known. Standing instructions and normal `extract`/`find` behavior are unchanged.
+
+## Standing guidance (D44, refined by D45)
+
+`instructions --standing` reads the current generated index and condensed files. It accepts fresh rows selected by
+`cwd` under configured `project.roots`, after applying the current cwd and ID exclusions. It does not include the
+broader `project.cwd_also` parent or sibling sessions. Codex and Claude must be root sessions. Copilot chat, agent
+and transcript rows are eligible; only their condensed `USER` sections supply statements. The current extraction
+fingerprint, provider/session alias, condensed header, cwd and user heading count must match. It never opens raw
+transcripts. D35's attributed live suffix and later genuine USER turns remain eligible even when their session has
+T3 inline or replay diagnostics. Those diagnostics are retained as evidence metadata. Replayed history, ambiguous
+handoffs and unattributed leads have no eligible USER section and cannot become rules. Stale selected evidence
+fails the command; excluded or mention-selected rows cannot become standing guidance.
+
+Use one declaration or change per sentence. These forms are recognized:
+
+```text
+Standing: Always run the unit tests before sharing a result.
+Project-wide: Prefer pathlib when constructing filesystem paths.
+Tentative standing instruction: We should keep generated files under work/.
+Task-local: Use a temporary directory for this test.
+Replace g-0123456789abcdef: Run unittest for the complete suite.
+Retract g-0123456789abcdef: The policy no longer applies.
+Exception to g-0123456789abcdef for docs-only changes: Skip the test run.
+```
+
+`Standing:` and `Project-wide:` establish a project rule. A clear phrase such as `For this project` or `Going
+forward` also establishes project scope. Ordinary directives and preferences stay tentative; repetition and
+recency do not make them current. `Task-local:` and clear current-task wording remain local, including a specific
+named task followed by `only`. Attribution is checked at paragraph and sentence boundaries before statements are
+split. Advice questions, examples from elsewhere, quoted or reported directives, pasted context, dialogue,
+block quotes, fenced sections, non-USER headings and incomplete turns do not establish rules. An unscoped request
+stays tentative; a narrow conditional remains unresolved unless its subject and action clearly relate it to a
+project rule. When several rules could fit, they stay unresolved rather than silently choosing one.
+
+The command assigns each rule a stable `g-` plus 16-hex-digit ID from its normalized wording and scope. Copy the ID
+shown beside a rule into an explicit replacement, retraction or scoped exception. Each change retains its own wording,
+condition and provider/session/section citation. A change to an unknown ID is printed as unresolved. Competing
+changes from one rule and mutually exclusive alternatives on the same subject and operation, including different
+literal values, are shown without choosing a current version. Timestamps do not choose a winner.
+
+A conditional directive such as `For docs-only changes, skip test execution` remains unresolved because it does not
+identify a rule; a matching subject and action keep the relevant rule from appearing unconditionally current. An
+adjacent `Unless ...` or `Except ...` continuation stays with its preceding rule even if it names no shared topic,
+when that is the only plausible rule. If multiple rules could own the continuation, it remains unresolved. Use the
+ID-based `Exception to <id>` form when that relationship is unclear. Replacement cycles are conflicts.
+
+The display is read-only and never applies a rule. It prioritizes established project constraints and coherent
+conflict groups over unspecified one-off requests. Each rule, its full supersession path and its exceptions remain
+one byte-budget group; connected conflicts remain together. If a group does not fit, it is omitted and counted.
+Evidence references are compact and retain a handoff marker when the source session has D35 diagnostics. The CLI
+measures the limit in UTF-8 bytes and writes standing output as UTF-8 on pipes, including on Windows. The reusable
+API is `atlaslib.standing.collect_standing(cfg)`, `analyze_standing(turns)` and `render_standing(result, budget)`.
+The chronological `instructions` default remains D41-compatible.
