@@ -14,6 +14,7 @@ from pathlib import Path
 from atlaslib import path_text, publication
 from atlaslib.core import ProjectMatcher, _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
 from atlaslib.sources import SOURCES
+from atlaslib.transcript_io import open_transcript, plain_name
 
 # Bump whenever a source's condense() can emit different text, counts, titles or path hits for an unchanged
 # transcript. Rows written by an older revision (or with no fingerprint at all) are re-parsed (D36).
@@ -103,7 +104,7 @@ def unavailable(cfg, prev, cands):
             continue
         if under(rec.get("cwd"), cfg["project"]["exclude_cwd"]):
             continue
-        setting = {"codex": "codex_sessions", "claude": "claude_projects"}.get(source)
+        settings = {"codex": ("codex_sessions", "codex_archived_sessions"), "claude": ("claude_projects",)}
         if source == "copilot":
             from atlaslib.sources.copilot import _guarded
 
@@ -115,18 +116,32 @@ def unavailable(cfg, prev, cands):
                     if not health[value] or _guarded(raw.is_file) is not False:
                         yield key, "Copilot source unavailable or discovery incomplete"
                     break
-        if setting and configured.get(setting):
+        for setting in settings.get(source, ()):
+            if not configured.get(setting):
+                continue
             root = Path(configured[setting])
             raw = Path(rec["raw_path"])
+            if not raw.is_relative_to(root):
+                continue
             if root not in health:
                 health[root] = root.is_dir()
-            if raw.is_relative_to(root) and not health[root]:
+            if not health[root]:
                 yield key, f"{source} source unavailable: {root}"
-            elif source == "codex" and raw.is_relative_to(root) and raw.is_file():
-                from atlaslib.sources.codex import codex_meta
+            elif source == "codex" and unreadable_codex(raw, configured):
+                yield key, "previously readable Codex metadata is unavailable"
+            break
 
-                if not codex_meta(raw):
-                    yield key, "previously readable Codex metadata is unavailable"
+
+def unreadable_codex(raw, configured):
+    """The indexed rollout still exists, possibly compressed or archived since (D53), but no header can be read."""
+    from atlaslib.sources.codex import codex_meta
+
+    folders = [raw.parent]
+    if configured.get("codex_archived_sessions"):
+        folders.append(Path(configured["codex_archived_sessions"]))
+    name = plain_name(raw)
+    present = [p for d in folders for p in (d / name, d / (name + ".zst")) if p.is_file()]
+    return bool(present) and not any(codex_meta(p) for p in present)
 
 
 def select_candidates(cands, cfg):
@@ -184,7 +199,7 @@ def raw_mentions(path, needles):
     bytes (exact), (bytes, True) (ASCII case-insensitive) or None (cannot prefilter: always parse)."""
     if any(n is None for n in needles):
         return True
-    with open(path, "rb") as fh:
+    with open_transcript(path) as fh:
         data = fh.read()
     lower = data.lower() if any(isinstance(n, tuple) for n in needles) else None
     return any((n[0] in lower) if isinstance(n, tuple) else (n in data) for n in needles)
@@ -306,6 +321,8 @@ def finalize(c, st, sel_by, ctx):
         "cli_version": cli,
         "fingerprint": ctx["fingerprint"],
     }
+    if "content_size" in st:
+        rec["raw_content_size"] = st["content_size"]  # lets review recognize the uncompressed original (D53)
     if "agent_id" in c:
         rec.update(agent_id=c["agent_id"], owner_session_id=c["owner_session_id"])
     t3 = st.get("t3") or {}
@@ -393,10 +410,10 @@ def extract_staged(cfg, args, wp, stage):
             stats["unselected_cached"] += 1
             unsel[key] = cr
             continue
-        if not pr and not raw_mentions(c["path"], needles):
-            stats["prefilter_skip"] += 1
-            continue
         try:
+            if not pr and not raw_mentions(c["path"], needles):
+                stats["prefilter_skip"] += 1
+                continue
             st = parse_candidate(c, ctx)
         except Exception as e:  # keep going; one bad transcript must not stop the run
             print(f"warning: {c['path']}: {e}", file=sys.stderr)

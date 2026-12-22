@@ -27,6 +27,10 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+# Compressed Codex rollouts (.jsonl.zst). Python 3.14+ decodes them with the standard library.
+zstd = ["zstandard>=0.22; python_version < '3.14'"]
+
 [project.urls]
 Homepage = "https://github.com/benedictdavon/ResearchAtlas"
 Issues = "https://github.com/benedictdavon/ResearchAtlas/issues"

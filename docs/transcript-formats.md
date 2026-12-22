@@ -13,6 +13,8 @@ present in all of them. When a new version breaks something, add a synthetic tes
 | Agent | Location | Unit |
 |-------|----------|------|
 | Codex CLI | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl` (default `CODEX_HOME=~/.codex`) | one rollout per session, subagent or fork |
+| Codex CLI, compressed | the same path plus `.zst` (one or more zstd frames, D53) | the same records |
+| Codex CLI, archived | `$CODEX_HOME/archived_sessions/rollout-<timestamp>-<uuid>.jsonl[.zst]` | the same records |
 | Codex titles | `$CODEX_HOME/session_index.jsonl` (`id`, `thread_name`, `updated_at`) | one line per rename; ids repeat |
 | Claude Code | `~/.claude/projects/<cwd with "/" replaced by "-">/<session-uuid>.jsonl` | one file per session |
 | Claude Code subagents | `<projdir>/<session-uuid>/subagents/agent-<agentId>.jsonl` (+ `agent-<agentId>.meta.json`) | one file per subagent |
@@ -37,7 +39,10 @@ Each line: `{"timestamp", "ordinal", "type", "payload"}`.
   - `turn_context`, `compacted` (context-compaction summaries), `world_state`, `token_usage_record`,
     `inter_agent_communication_metadata`.
 - `ordinal` is absent in older CLIs and in guardian rollouts. Use file order then.
-- The file id is the last 36 characters of the file name before `.jsonl`.
+- The file id is the last 36 characters of the file name before `.jsonl` or `.jsonl.zst`.
+- After a rewind or an edited prompt, Codex continues in a new file whose header repeats the original thread `id`.
+  `history_base` (`thread_id`, `end_ordinal_exclusive`, `end_byte_offset`), when present, names the earlier file and
+  the point it continues from; `thread_id` is that file's id. See D54.
 
 ### Other Codex state (not used)
 

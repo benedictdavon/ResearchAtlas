@@ -19,7 +19,10 @@ from pathlib import Path
 from atlaslib import publication
 from atlaslib.core import strip_nul_padding, under, work_paths
 from atlaslib.sources.claude import scoped_agent_id
+from atlaslib.sources.codex import session_identity
+from atlaslib.transcript_io import ZSTD_HINT, decoded, is_compressed, plain_name, zstd_available
 
+SOURCE_KEYS = ("codex_sessions", "codex_archived_sessions", "claude_projects")
 DEFAULT_OUTPUT_BUDGET = 16_000
 MAX_OUTPUT_BUDGET = 262_144
 MAX_INDEX_BYTES = 64 * 1024 * 1024
@@ -148,7 +151,7 @@ def _norm(path):
 def _source_roots(cfg):
     """Resolve only configured Codex and Claude source roots; reject redirected roots."""
     roots = {}
-    settings = {"codex": "codex_sessions", "claude": "claude_projects"}
+    settings = {"codex": "codex_sessions", "codex_archived": "codex_archived_sessions", "claude": "claude_projects"}
     for source, key in settings.items():
         value = cfg.get("sources", {}).get(key)
         if not value:
@@ -156,6 +159,8 @@ def _source_roots(cfg):
         try:
             raw_root = Path(value)
             root_abs = Path(os.path.abspath(raw_root))
+            if source == "codex_archived" and not os.path.lexists(root_abs):
+                continue  # Codex creates this folder only when a session is archived
             root_stat = root_abs.lstat()
             if _is_redirect(root_stat) or not stat.S_ISDIR(root_stat.st_mode):
                 raise ToolResultError(f"configured {source} source root is redirected or unavailable")
@@ -187,7 +192,8 @@ def _in_project(row, cfg):
 
 def _candidate_path(row, roots):
     source = row.get("source")
-    if source not in roots:
+    archived = roots.get("codex_archived") if source == "codex" else None
+    if source not in roots and not archived:
         raise ToolResultError(f"indexed {source or 'unknown'} source is not configured")
     sid = row.get("id")
     if not isinstance(sid, str) or not SESSION_ID_RE.fullmatch(sid):
@@ -198,8 +204,9 @@ def _candidate_path(row, roots):
     path = Path(raw)
     if not path.is_absolute():
         raise ToolResultError("indexed source reference is not absolute")
-    root_abs, root_real = roots[source]
     path_abs = Path(os.path.abspath(path))
+    in_archive = archived and (source not in roots or path_abs.is_relative_to(archived[0]))
+    root_abs, root_real = archived if in_archive else roots[source]
     try:
         relative = path_abs.relative_to(root_abs)
     except ValueError:
@@ -221,8 +228,11 @@ def _candidate_path(row, roots):
         raise
     except (OSError, ValueError):
         raise ToolResultError("indexed source cannot be resolved within its configured provider root") from None
-    if path_abs.suffix.lower() != ".jsonl":
+    compressed = source == "codex" and is_compressed(path_abs)
+    if Path(plain_name(path_abs) if compressed else path_abs.name).suffix.lower() != ".jsonl":
         raise ToolResultError("indexed source is not a JSONL transcript")
+    if compressed and not zstd_available():
+        raise ToolResultError(ZSTD_HINT)
     if source == "codex" and not path_abs.name.startswith("rollout-"):
         raise ToolResultError("indexed Codex source has an unexpected filename")
     if source == "claude":
@@ -490,6 +500,7 @@ def _read_transcript(
     codex_header_seen = False
     last_ordinal = None
     record_count = 0
+    total_bytes = 0
     collected_bytes = 0
     collection_limited = False
     tool_event_count = 0
@@ -501,11 +512,15 @@ def _read_transcript(
             opened = os.fstat(fh.fileno())
             if not _same_stat(candidate["stat"], opened):
                 raise ToolResultError("indexed source changed while opening")
+            stream = decoded(fh, path)
             while True:
-                raw = fh.readline(MAX_RECORD_BYTES + 1)
+                raw = stream.readline(MAX_RECORD_BYTES + 1)
                 if not raw:
                     break
                 record_count += 1
+                total_bytes += len(raw)
+                if total_bytes > MAX_TRANSCRIPT_BYTES:
+                    raise ToolResultError("indexed source exceeds the bounded transcript read limit")
                 if record_count > MAX_RECORDS_PER_FILE:
                     raise ToolResultError("indexed source exceeds the bounded record count")
                 if len(raw) > MAX_RECORD_BYTES:
@@ -526,7 +541,7 @@ def _read_transcript(
                     payload = record.get("payload")
                     if record.get("type") != "session_meta" or not isinstance(payload, dict):
                         raise ToolResultError("indexed Codex source has no session metadata header")
-                    if payload.get("id") != sid or payload.get("cwd") != row.get("cwd"):
+                    if session_identity(payload, path)[0] != sid or payload.get("cwd") != row.get("cwd"):
                         raise ToolResultError("indexed Codex source identity or project directory does not match")
                     codex_header_seen = True
                 elif source == "codex" and record.get("type") == "turn_context":
@@ -614,10 +629,11 @@ def _digest_transcript(candidate):
     try:
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(candidate["resolved"], flags)
-        with os.fdopen(fd, "rb") as stream:
-            opened = os.fstat(stream.fileno())
+        with os.fdopen(fd, "rb") as fh:
+            opened = os.fstat(fh.fileno())
             if not _same_stat(candidate["stat"], opened):
                 raise ToolResultError("indexed source changed while opening")
+            stream = decoded(fh, path)
             while True:
                 raw = stream.readline(MAX_RECORD_BYTES + 1)
                 if not raw:
@@ -633,7 +649,7 @@ def _digest_transcript(candidate):
                 if total_bytes > MAX_TRANSCRIPT_BYTES:
                     raise ToolResultError("indexed source exceeds the bounded transcript read limit")
                 digest.update(raw)
-            closed = os.fstat(stream.fileno())
+            closed = os.fstat(fh.fileno())
         if not _same_stat(opened, closed):
             raise ToolResultError("indexed source changed while reading")
         now = path.lstat()
@@ -967,9 +983,7 @@ def _run_lookup_worker(cfg, lookup):
         request = {
             **lookup,
             "cfg": {
-                "sources": {
-                    key: os.fspath(sources[key]) for key in ("codex_sessions", "claude_projects") if sources.get(key)
-                },
+                "sources": {key: os.fspath(sources[key]) for key in SOURCE_KEYS if sources.get(key)},
                 "project": {
                     "work_dir": os.fspath(work_dir),
                     "roots": project.get("roots", []),

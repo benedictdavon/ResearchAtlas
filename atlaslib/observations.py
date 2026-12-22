@@ -66,6 +66,8 @@ def _scope_id(cfg):
         "codex_sessions": path_value(sources.get("codex_sessions")),
         "claude_projects": path_value(sources.get("claude_projects")),
     }
+    if sources.get("codex_archived_sessions"):  # only when set, so existing stores keep their scope (D53)
+        selection["codex_archived_sessions"] = path_value(sources["codex_archived_sessions"])
     try:
         payload = json.dumps(selection, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
     except (TypeError, ValueError, UnicodeEncodeError):
@@ -938,9 +940,7 @@ def _worker_config(cfg):
                 "exclude_cwd": project.get("exclude_cwd", []),
                 "exclude_ids": project.get("exclude_ids", []),
             },
-            "sources": {
-                key: os.fspath(sources[key]) for key in ("codex_sessions", "claude_projects") if sources.get(key)
-            },
+            "sources": {key: os.fspath(sources[key]) for key in d42.SOURCE_KEYS if sources.get(key)},
         }
         payload = _json_bytes(request)
     except (KeyError, TypeError, ValueError, OSError):

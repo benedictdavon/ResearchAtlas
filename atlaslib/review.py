@@ -63,6 +63,21 @@ def _line_endings_match(data, row):
     return crlf != lf and crlf != data and _variant_matches(crlf, row)
 
 
+def _uncompressed_review_matches(rec, data, row):
+    """The review predates Codex compressing the same rollout: only the `- raw:` header line differs (D53)."""
+    raw, size = rec.get("raw_path"), rec.get("raw_content_size")
+    if data is None or rec.get("stale") or not row.get("sha") or not isinstance(size, int):
+        return False
+    if not isinstance(raw, str) or not raw.endswith(".zst"):
+        return False
+    lines = data.split(b"\n", 6)
+    if len(lines) != 7 or lines[5] != f"- raw: {raw} ({rec['raw_size'] / 1048576:.2f} MB)".encode():
+        return False
+    lines[5] = f"- raw: {raw[: -len('.zst')]} ({size / 1048576:.2f} MB)".encode()
+    original = b"\n".join(lines)
+    return _variant_matches(original, row) or _line_endings_match(original, row)
+
+
 def load_ledger(path):
     """{session key: row}. Missing file = nothing reviewed yet."""
     path = Path(path)
@@ -138,7 +153,11 @@ def pending_sessions(index_rows, ledger, home=None, unresolved_legacy=None):
         if row is None:
             if key not in legacy_reviewed:
                 new.append((rec, sha, size, None))
-        elif row.get("sha") != sha and not _line_endings_match(data, row):
+        elif (
+            row.get("sha") != sha
+            and not _line_endings_match(data, row)
+            and not _uncompressed_review_matches(rec, data, row)
+        ):
             changed.append((rec, sha, size, row))
     return new, changed
 

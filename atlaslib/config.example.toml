@@ -5,6 +5,7 @@
 
 [sources]
 codex_sessions = "~/.codex/sessions"
+codex_archived_sessions = "~/.codex/archived_sessions"
 codex_session_index = "~/.codex/session_index.jsonl"
 claude_projects = "~/.claude/projects"
 

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from atlaslib.core import (
@@ -24,6 +25,7 @@ from atlaslib.core import (
     walk_jsonl,
 )
 from atlaslib.sources import handoff
+from atlaslib.transcript_io import ZSTD_HINT, is_compressed, open_transcript, plain_name, zstd_available
 
 NAME = "codex"
 INJECTED_CODEX = (
@@ -50,19 +52,48 @@ def codex_session_index(path):
     return {k: v[1] for k, v in names.items()}
 
 
+def codex_roots(cfg):
+    """Configured rollout folders: live sessions first, then archived ones (D53)."""
+    src = cfg["sources"]
+    return [Path(src[k]) for k in ("codex_sessions", "codex_archived_sessions") if src.get(k)]
+
+
+def rollout_id(path):
+    """File id: the last 36 chars before .jsonl or .jsonl.zst."""
+    return plain_name(path)[: -len(".jsonl")][-36:]
+
+
+UUID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+
+
+def session_identity(meta, path):
+    """(session id, thread it continues or None). Codex starts a new file with the same thread id when a prompt is
+    rewound or edited. Such a file is its own session, named by its file id and linked to the thread (D54)."""
+    tid, fid = meta.get("id"), rollout_id(path)
+    if not tid:
+        return fid, None
+    if tid != fid and UUID_RE.fullmatch(fid) and UUID_RE.fullmatch(str(tid)):
+        return fid, tid
+    return tid, None
+
+
 def discover_codex(cfg):
-    """Return (rollout paths, id -> path map). File id is the last 36 chars before .jsonl."""
-    root = Path(cfg["sources"]["codex_sessions"])
-    paths = sorted(p for p in root.rglob("rollout-*.jsonl") if p.is_file())
-    by_id = {p.name[: -len(".jsonl")][-36:]: p for p in paths}
-    return paths, by_id
+    """Return (rollout paths, id -> path map). One rollout can exist twice while Codex compresses, restores or
+    archives it. Keep one copy per file name: live before archived, then plain before compressed (D53)."""
+    chosen = {}
+    for root in codex_roots(cfg):
+        found = [p for ext in ("", ".zst") for p in root.rglob("rollout-*.jsonl" + ext) if p.is_file()]
+        for p in sorted(found, key=lambda p: (is_compressed(p), p)):
+            chosen.setdefault(plain_name(p), p)
+    paths = sorted(chosen.values())
+    return paths, {rollout_id(p): p for p in paths}
 
 
 def codex_meta(path):
     """Read only the first line (session_meta) of a rollout. None if unreadable."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            first = fh.readline()
+        with open_transcript(path) as fh:
+            first = fh.readline().decode("utf-8", errors="replace")
         rec = json.loads(first)
     except (OSError, json.JSONDecodeError):
         return None
@@ -352,20 +383,21 @@ def codex_condense(path, kind, parent_path, first_meta, rx, rx_proj, lim, body_p
 
 def discover(cfg, paths=None):
     """Non-guardian rollouts as candidates. paths: rollout files already listed (default: list the folder)."""
-    if "codex_sessions" not in cfg["sources"]:
+    if not codex_roots(cfg):
         return [], 0
     if paths is None:
         paths = discover_codex(cfg)[0]
-    cands, guardians = [], 0
+    cands, guardians, unreadable = [], 0, []
     for p in paths:
         meta = codex_meta(p)
         if not meta:
+            unreadable.append(p)
             continue
         kind = codex_class(meta)
         if kind == "guardian":
             guardians += 1
             continue
-        cid = meta.get("id") or p.name[: -len(".jsonl")][-36:]
+        cid, thread = session_identity(meta, p)
         cands.append(
             {
                 "source": NAME,
@@ -373,18 +405,32 @@ def discover(cfg, paths=None):
                 "id": cid,
                 "short": cid[:13],
                 "path": p,
-                "parent_id": meta.get("parent_thread_id") or meta.get("forked_from_id"),
+                "parent_id": thread or meta.get("parent_thread_id") or meta.get("forked_from_id"),
                 "cwd": meta.get("cwd"),
                 "meta": meta,
             }
         )
+    warn_unreadable(unreadable)
     return cands, guardians
+
+
+def warn_unreadable(paths):
+    """Skipped rollouts are always reported: a silent gap looks like complete history (D53)."""
+    no_decoder = [] if zstd_available() else [p for p in paths if is_compressed(p)]
+    if no_decoder:
+        print(f"warning: skipped {len(no_decoder)} compressed Codex rollout(s): {ZSTD_HINT}", file=sys.stderr)
+    bad = sorted(set(paths) - set(no_decoder))
+    if bad:
+        print(
+            f"warning: skipped {len(bad)} Codex rollout(s) without a readable session header, e.g. {bad[0]}",
+            file=sys.stderr,
+        )
 
 
 def prepare(cfg, ctx):
     """Rollout ids (fork parents) and session_index thread names, read before parsing."""
     src = cfg["sources"]
-    ctx["codex_by_id"] = discover_codex(cfg)[1] if "codex_sessions" in src else {}
+    ctx["codex_by_id"] = discover_codex(cfg)[1]
     ctx["codex_names"] = codex_session_index(src["codex_session_index"]) if "codex_session_index" in src else {}
 
 
@@ -396,7 +442,7 @@ def condense(c, ctx, body_path):
 
 def title(c, st, ctx):
     """Latest session_index thread_name; spawned subagents without one are named by agent path/nickname."""
-    t = ctx["codex_names"].get(c["id"])
+    t = ctx["codex_names"].get(c["id"]) or ctx["codex_names"].get(session_identity(c["meta"], c["path"])[1])
     if not t and c["kind"] != "root":
         # Spawned Codex subagents often get their task encrypted; name them by agent path/nickname.
         sub = (c["meta"].get("source") or {}).get("subagent") if isinstance(c["meta"].get("source"), dict) else None
