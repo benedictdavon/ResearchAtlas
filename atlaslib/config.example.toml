@@ -8,6 +8,8 @@ codex_sessions = "~/.codex/sessions"
 codex_archived_sessions = "~/.codex/archived_sessions"
 codex_session_index = "~/.codex/session_index.jsonl"
 claude_projects = "~/.claude/projects"
+# Google Antigravity data folders; wildcards allowed. T3 Code gives Antigravity a private folder (D56).
+antigravity_data = ["~/.t3/userdata/providers/antigravity/*/antigravity-acp", "~/.gemini/antigravity-cli"]
 
 # GitHub Copilot (D22). chat_storage: per-workspace mirror written by `researchatlas import-copilot` (D24).
 # chat_dirs: manually exported VS Code Chat panel logs, with the workspace folder they came from.

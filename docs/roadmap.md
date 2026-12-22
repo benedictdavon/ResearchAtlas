@@ -30,6 +30,8 @@ hasn't been tried on is in [background.md](background.md#not-yet-tested).
 
 ## Built after the first version
 
+- **Google Antigravity source** (D56): Antigravity's own transcript logs, in `atlaslib/sources/antigravity.py`.
+  Trigger: Antigravity work done in T3 Code was missing. The live T3 database is still never read.
 - **Controlled offline memory evaluation** (D48): four paired context methods, separate label joins, validated imports,
   and exact context binding for downstream scores. Trigger: priority 6 requires equal-input retrieval diagnostics.
 - **GitHub Copilot source** (D22, D23): Chat-panel op logs, Copilot agent sessions and server-side transcripts, in

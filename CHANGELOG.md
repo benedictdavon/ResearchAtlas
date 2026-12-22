@@ -10,9 +10,14 @@ All notable changes to this project are documented here. The format follows
 - Read Codex rollouts that Codex compressed to `.jsonl.zst`, in extraction, exact tool-result lookup, observations
   and retrieval checks. Needs Python 3.14+ or the optional `zstandard` package. Compression alone does not reopen
   a review (D53).
+- Google Antigravity source, including sessions run through T3 Code: `antigravity_data` in `[sources]`. Covers
+  extraction, paths, `find`, `refresh` and reviews. `retrieve`, `instructions` and `tool-result` do not read it
+  yet (D56).
 - Optional `codex_archived_sessions` source for archived Codex rollouts (D53).
 
 ### Fixed
+- Prompts that T3 Code writes itself (delegated-task results, pull request updates, restart notices) no longer
+  count as the user's, in Claude, Codex and Antigravity sessions (D57).
 - Keep prompts typed in T3 Code for Claude sessions, as `USER (via T3)`; they were dropped, with their titles and
   project mentions. Messages that T3 marks as sent by an agent or tool are labelled as not the user, in Claude
   and Codex sessions. Sessions are re-extracted, and affected ones show as changed since review (D55).

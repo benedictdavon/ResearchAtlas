@@ -31,7 +31,7 @@ HANDOVER_REQUIRED = (
 BUDGET_CHARS = 8000  # INDEX.md + CURRENT_STATE.md; roughly 2,000 tokens (docs/working-memory.md)
 FIELD_RE = re.compile(r"^([A-Z][A-Za-z0-9 ]{0,40}?):(.*)$")  # value stripped by the caller: linear on long lines
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot):[^\]\s]+[^\]]*\]")
+CITATION_RE = re.compile(r"\[(?:file|codex|claude|copilot|antigravity):[^\]\s]+[^\]]*\]")
 OWNER_RE = re.compile(r"\bowner\s+([^,\s]+)")
 
 

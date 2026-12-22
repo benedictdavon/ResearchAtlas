@@ -84,6 +84,7 @@ Every claim ends with at least one source:
 | `[codex:0190abcd-1234 2026-01-02]` | Codex session, 13-character id (D15), date of the message that says it |
 | `[claude:1a2b3c4d 2026-01-02]` | Claude Code session, 8-character id |
 | `[copilot:5e6f7a8b 2026-01-02]` | GitHub Copilot session, 8-character id (D22) |
+| `[antigravity:7a8b9c0d 2026-01-02]` | Google Antigravity session, 8-character id (D56) |
 | `[file:experiments/run_01/README.md]` | A file in the research repo |
 
 The condensed transcript for a session citation is `work/<project>/sessions/<source>_<id>.md`;

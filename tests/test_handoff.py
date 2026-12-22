@@ -252,6 +252,28 @@ class ClaudeHandoffTests(TempAtlasCase):
         self.assertEqual(labels(body), ["T3 TOOL MESSAGE (not the user)"])
         self.assertEqual(st["n_user"], 0)
 
+    def test_prompts_t3_writes_itself_are_not_the_user(self):
+        automatic = (
+            "Delegated task node:delegated-task:command%3Amcp%3A1 (Fix it) in child thread t2 [completed]:\nreport",
+            "Update on pull request #7 (https://github.com/o/r/pull/7), which T3 Code is watching for you:\n- ok",
+            "Note: the T3 server restarted, and this background work was cancelled before it finished. Restart it.",
+            "Continue where you left off. Your last turn was cut short, so a command or other action it started is on.",
+        )
+        typed = (
+            "Continue where you left off.",
+            "Update on pull request #7: I merged it",
+            "Note: the T3 server restarted",
+            "Why does it say: Delegated task node:x (y)?",
+        )
+        for texts, label in ((automatic, "T3 TOOL MESSAGE (not the user)"), (typed, "USER (via T3)")):
+            for text in texts:
+                with self.subTest(text=text):
+                    st, body = self.condense_claude([cl_user(text, origin=None, **self.T3)])
+                    self.assertEqual(labels(body), [label])
+                    self.assertEqual(st["n_user"], int(label != "T3 TOOL MESSAGE (not the user)"))
+        _, body = self.condense_codex([cx_meta("a" * 36), *(cx_msg("user", t) for t in automatic)])
+        self.assertEqual(set(labels(body)), {"T3 TOOL MESSAGE (not the user)"})
+
     def test_other_records_without_origin_are_still_not_user_messages(self):
         for extra in (
             {},

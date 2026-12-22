@@ -25,7 +25,8 @@ from atlaslib.transcript_io import open_transcript, plain_name
 #   5: acknowledge empty Copilot chat stubs (D50)
 #   6: recover complete records behind leading NUL padding (D52)
 #   7: prompts submitted through T3 Code, and T3's sender note (D55)
-PARSER_REVISION = 7
+#   8: prompts T3 Code writes itself (D57)
+PARSER_REVISION = 8
 
 
 def extract_fingerprint(cfg):
@@ -117,6 +118,14 @@ def unavailable(cfg, prev, cands):
                     if not health[value] or _guarded(raw.is_file) is not False:
                         yield key, "Copilot source unavailable or discovery incomplete"
                     break
+        if source == "antigravity" and configured.get("antigravity_data"):
+            # <root>/brain/<id>/.system_generated/logs/<file>: every readable transcript yields a candidate, so one
+            # that still exists was skipped because its index could not be read (D56).
+            raw = Path(rec["raw_path"])
+            if raw.is_file():
+                yield key, "Antigravity session index is unavailable"
+            elif not raw.parents[4].is_dir():
+                yield key, f"antigravity source unavailable: {raw.parents[4]}"
         for setting in settings.get(source, ()):
             if not configured.get(setting):
                 continue

@@ -37,7 +37,7 @@ def _expand_paths(cfg):
     """Expand a leading ~ in every configured path (sources, project roots, path roots, abbreviations)."""
     src = cfg.setdefault("sources", {})
     for key, value in list(src.items()):
-        src[key] = _expand(value)
+        src[key] = [_expand(v) for v in value] if isinstance(value, list) else _expand(value)
     cop = src.get("copilot")
     if isinstance(cop, dict):
         for key in ("chat_storage", "agent_state", "vscode_storage"):

@@ -18,6 +18,7 @@ present in all of them. When a new version breaks something, add a synthetic tes
 | Codex titles | `$CODEX_HOME/session_index.jsonl` (`id`, `thread_name`, `updated_at`) | one line per rename; ids repeat |
 | Claude Code | `~/.claude/projects/<cwd with "/" replaced by "-">/<session-uuid>.jsonl` | one file per session |
 | Claude Code subagents | `<projdir>/<session-uuid>/subagents/agent-<agentId>.jsonl` (+ `agent-<agentId>.meta.json`) | one file per subagent |
+| Google Antigravity | `<data folder>/brain/<uuid>/.system_generated/logs/transcript_full.jsonl`, with `<data folder>/conversation_summaries.db` | one folder per conversation or subagent (D56) |
 | GitHub Copilot | several stores; see "GitHub Copilot history" | |
 
 All are JSONL. Files can be large (hundreds of MB for one session, single records up to ~2 MB) and a live
@@ -168,7 +169,9 @@ Determined from `session_meta.payload`:
   main session, a non-meta record without origin that has `entrypoint: "t3-code"` and `promptSource: "sdk"` is kept
   as `USER (via T3)` and counts as a user message. If its text starts with T3's `[T3 Code: ...]` sender note, an
   agent, tool or scheduled task sent it: it is kept as `T3 TOOL MESSAGE (not the user)` and never counts as one. The
-  note rule also applies to Codex user messages.
+  note rule also applies to Codex user messages. Four prompts that T3 writes itself carry no note and are matched by
+  their fixed opening words: delegated-task results, pull request updates, and the two server-restart messages
+  (D57).
 - **Dropped user records:** any other origin (e.g. `task-notification`, `peer`: hand-backs whose content the subagent
   file already holds), and human text starting with `[Image: `, `Base directory for this skill:`,
   `<local-command-caveat>`, `<command-name>`, `<local-command-stdout>`.
@@ -339,6 +342,26 @@ The checks never decide authority: whether text is the user's comes only from pr
 out of condensed files, path hits and titles, so `find` never returns them. `refresh` lists every session with an
 ambiguous or unverified handoff on every run. When a Claude session's first prompt was a handoff, the session title
 comes from the live text instead of Claude's `ai-title`, which may summarise the replayed history.
+
+## Google Antigravity (D56)
+
+Each line of `transcript_full.jsonl` is one step: `step_index`, `source`, `type`, `status`, `created_at` and, by
+type, `content`, `tool_calls` (`name`, `args`), `thinking`, `exit_code` or `error`. Shapes were checked on sessions
+from December 2026.
+
+| Step | Treatment |
+|---|---|
+| `USER_INPUT` | The text inside `<USER_REQUEST>`. In T3 Code, only the text inside its inner `<user_request>`, after `<t3_code_instructions>`; `<t3_context>` blocks and attachment notes are removed. Labelled `USER (via T3)` from the first prompt that carries T3's instructions, else `USER`. T3 handoffs and sender notes are handled as in the other sources (D35, D55). An unrecognised wrapper is an ambiguity diagnostic. |
+| `PLANNER_RESPONSE` | `content` is `AGENT (final)` when the step calls no tool, else `AGENT`. `thinking` is dropped. Tool calls become bullets. |
+| `SYSTEM_MESSAGE` | Kept only when another conversation sent it: `TASK (from parent)` from the parent, else `SUBAGENT RESULT`. Task and mode notices are dropped. |
+| `CHECKPOINT` | Dropped: a compaction summary that repeats earlier prompts, which the full log still holds |
+| `GENERIC` | Tool output: scanned for paths only |
+| `ERROR_MESSAGE` | Dropped |
+
+`conversation_summaries.db` (SQLite, opened read-only) gives each conversation's `title`, `workspace_uris` (the first
+one is the working folder) and `parent_conversation_id`. The files under `conversations/` are opaque (`.pb`) or
+internal (`.db`) and are not read. Conversations from versions that wrote no `transcript_full.jsonl` cannot be
+indexed.
 
 ## Extraction and path facts
 

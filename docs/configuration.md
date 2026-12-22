@@ -71,6 +71,7 @@ Every key is optional; a missing key disables that source. Where each agent stor
 | `codex_archived_sessions` | Archived Codex rollouts (`~/.codex/archived_sessions`, D53). Add it to configs created before this key existed |
 | `codex_session_index` | Codex thread-name index, used for session titles |
 | `claude_projects` | Claude Code transcripts (`~/.claude/projects`) |
+| `antigravity_data` | Google Antigravity data folders, a list; wildcards allowed (D56). T3 Code's is `~/.t3/userdata/providers/antigravity/*/antigravity-acp`, the CLI's `~/.gemini/antigravity-cli` |
 
 Codex compresses older rollouts. Reading them needs Python 3.14+ or the optional decoder, installed with
 `pip install zstandard` (or the package extra `researchatlas[zstd]`). Without it, `extract` and `refresh` warn how
