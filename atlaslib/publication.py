@@ -47,7 +47,7 @@ def access(work, write):
 def _target(work, name):
     rel = Path(name)
     if not (
-        rel.as_posix() in {"sessions.jsonl", "unselected.jsonl", ".paths-dirty"}
+        rel.as_posix() in {"sessions.jsonl", "unselected.jsonl", "departed.jsonl", ".paths-dirty"}
         or (len(rel.parts) == 2 and (rel.parts[0], rel.suffix) in {("sessions", ".md"), ("pathhits", ".json")})
     ):
         raise OSError("invalid publication journal path")
@@ -112,7 +112,7 @@ def publish(work, stage, rows, changed):
     if changed or updates:
         (stage / ".paths-dirty").touch()
         updates.append(Path(".paths-dirty"))
-    updates.extend([Path("unselected.jsonl"), Path("sessions.jsonl")])
+    updates.extend([Path("unselected.jsonl"), Path("departed.jsonl"), Path("sessions.jsonl")])
     entries = [(rel.as_posix(), (work / rel).exists()) for rel in updates]
     for name, _ in entries:
         _target(work, name)

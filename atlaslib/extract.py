@@ -13,6 +13,7 @@ from pathlib import Path
 
 from atlaslib import path_text, publication
 from atlaslib.core import ProjectMatcher, _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
+from atlaslib.provenance import DEPARTED, departed_rows
 from atlaslib.sources import SOURCES
 from atlaslib.transcript_io import open_transcript, plain_name
 
@@ -485,6 +486,11 @@ def extract_staged(cfg, args, wp, stage):
         if pr and outputs_exist(pr, wp["pathhits_dir"], ctx["home"]):
             rows.append({**pr, "stale": True, "error": err[:300]})
             kept += 1
+
+    # Remember sessions that are excluded or left the index, so their findings can be told apart later (D61).
+    left = wp["work"] / DEPARTED
+    known = [*(read_jsonl(left) if left.exists() else ()), *prev.values()]
+    write_jsonl(stage / DEPARTED, departed_rows(known, cands, {(r["source"], r["id"]) for r in rows}))
 
     # Publish the index, changed pairs and removals in one recoverable operation.
     rows.sort(key=lambda r: (r["start"] or "", r["source"], r["id"]))

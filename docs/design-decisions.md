@@ -815,3 +815,23 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   joined names gained 0 to 3 points or lost some. A minimum score lost right findings.
 - **Limits:** output grows from about 350 to 1,300 tokens per search. Whether agents now take fewer steps, answer better, or read
   too much into partial matches was not measured. The held-out searches are made up, from two projects.
+
+## D61. Findings follow the exclusion rules and never vouch for the present (2026-12-23)
+
+- **Why (exclusion):** excluding a session removed it from the index and from session search, but `find` read every file in
+  `findings/`, so what had been logged from it was still shown.
+- **Decision:** findings of a session under `exclude_ids` or `exclude_cwd`, or of its subagents and forks, are never
+  searched. This covers later parts (`_2`) and single lines that cite such a session. The rules are read from the
+  configuration at every search, so a new rule works before the next `extract`; until then stored paths are not
+  searched, and `read` refuses the session.
+- **Record:** the index forgets the folder and parent of a session that leaves it. `extract` therefore keeps
+  `departed.jsonl` in the work folder: source, ids, folder and parent of every session that is excluded or no longer
+  indexed, and no text. A rule added after the transcript was deleted still applies.
+- **Not hidden:** a session whose transcript was deleted. Providers delete old logs, and the finding is then the only
+  record. Hiding everything that is not indexed was rejected for this reason.
+- **When it cannot be told:** without that file (a work folder from an earlier version) a finding of an unindexed session
+  is held back, with a note, until `extract` has run.
+- **Nothing is deleted.** `refresh` lists findings files and lines, and knowledge lines, that come from or cite an excluded
+  session. Knowledge pages are curated, so `find` still shows them.
+- **Limit:** a session that left the index before the first `extract` of this version has no recorded folder. An id rule
+  applies to it; a folder rule cannot.

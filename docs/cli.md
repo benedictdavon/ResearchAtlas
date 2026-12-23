@@ -66,7 +66,7 @@ plus a metadata index. Per-source parsing rules: [transcript-formats.md](transcr
   error in `sessions.jsonl`, and is re-parsed on the next run. The run then exits `1` (D36).
 
 Output (under `work/<project>/`, see [architecture.md](architecture.md#data-files)): `sessions/<source>_<id>.md`,
-`sessions.jsonl`, `pathhits/`, `unselected.jsonl`, and a summary on stdout.
+`sessions.jsonl`, `pathhits/`, `unselected.jsonl`, `departed.jsonl`, and a summary on stdout.
 
 ## `paths`
 
@@ -101,6 +101,8 @@ listed under "Transcript diagnostics" on every run (D35).
    "Changed since review" as `<source>:<short id>  <start>  <kind>  sha=<12 hex>  <title>`, each followed by its
    condensed file. Then "Atlas feedback in these sessions": lines where a session that consulted the atlas called
    something in it wrong or stale.
+   Last, "Kept text of excluded sessions": findings files, and lines in findings or knowledge, that come from or cite a
+   session excluded by the configuration. `find` does not search such findings; nothing is deleted (D61).
 2. **Cited paths.** Re-verifies every path cited in `knowledge/*.md` and lists those now `missing` or
    `unreachable`, with the `file:line` that cites them. `--no-verify-cited` skips this. A cited path is a backtick
    span, with any text from ` (` on removed and cut at the first space (unless the space starts a ` HH:MM:SS`
@@ -182,7 +184,7 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
    first: a rare word counts more than a common one, a word that only the session title has counts a little, and word
    endings such as `-s` and `-ing` are ignored. `[lacks: word]` names the words a finding does not have. When nothing in
    the atlas has every word, the output starts with `No match for all of ...`: read those findings as leads, not as an
-   answer (D60).
+   answer (D60). Findings of excluded sessions are never searched (D61).
 3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
 4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from atlaslib import path_text
 from atlaslib.core import read_jsonl, work_paths
+from atlaslib.provenance import Sources
 from atlaslib.review import condensed_file
 
 PATHS_FIELD_RE = re.compile(r"(?<=\| )paths:.*?(?= \| |$)")
@@ -77,7 +78,8 @@ def cmd_check_claims(cfg, args):
     """Rewrite the path statuses in place; print problems, never a secret. Exit 1 when there is a problem."""
     target = Path(args.file)
     text = target.read_text(encoding="utf-8")
-    sessions = list(read_jsonl(work_paths(cfg)["sessions_index"]))
+    sources = Sources(cfg)
+    sessions = [r for r in sources.index if (r["source"], r["id"]) not in sources.excluded]
     known, counts, cache, problems, claims = path_marks(cfg), Counter(), {}, [], 0
 
     def sections(rec):

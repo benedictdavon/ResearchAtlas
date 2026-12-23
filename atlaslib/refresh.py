@@ -15,6 +15,7 @@ from atlaslib import path_text
 from atlaslib.core import read_jsonl, work_paths
 from atlaslib.extract import cmd_extract
 from atlaslib.paths import _paths_now_iso, cmd_paths, verify_paths
+from atlaslib.provenance import Sources
 from atlaslib.review import condensed_file, load_ledger, pending_sessions, save_read_marks, session_key
 
 CITE_SPAN_RE = re.compile(r"`([^`\n]+)`")  # inline code spans in knowledge/*.md
@@ -89,6 +90,21 @@ def cited_paths(cfg):
                     p = expand_cited(m.group(1), abbrev)
                     if p:
                         out.append((p, md.name, n))
+    return out
+
+
+def excluded_mentions(cfg, sources):
+    """`file` or `file:line` in findings/ and knowledge/ that come from, or cite, an excluded session (D61)."""
+    knowledge = cfg["project"]["knowledge_dir"]
+    out = []
+    for folder in (knowledge.parent / "findings", knowledge):
+        for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            name = os.path.relpath(md, cfg["home"])
+            if folder != knowledge and sources.file_state(md.name) == "excluded":
+                out.append(name)
+                continue
+            lines = md.read_text(encoding="utf-8", errors="replace").split("\n")
+            out += [f"{name}:{n}" for n, line in enumerate(lines, 1) if "excluded" in sources.line_states(line)]
     return out
 
 
@@ -253,6 +269,13 @@ def cmd_refresh(cfg, args):
         )
         for text in d.get("notes", []):
             print(f"      {text}")
+
+    # Text kept from sessions that are excluded now. Reported, never deleted.
+    kept = excluded_mentions(cfg, Sources(cfg))
+    print()
+    print(f"Kept text of excluded sessions (findings are not searched; delete what must go): {len(kept)}")
+    for place in kept:
+        print(f"  {place}")
 
     # Step 3b: cited paths.
     cited = cited_paths(cfg)

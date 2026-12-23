@@ -25,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 - Optional `codex_archived_sessions` source for archived Codex rollouts (D53).
 
 ### Fixed
+- Findings of a session excluded with `exclude_ids` or `exclude_cwd` are no longer shown by `find`, nor those of its
+  subagents and forks. New rules apply at once, and `refresh` lists text kept from excluded sessions (D61).
 - Prompts that T3 Code writes itself (delegated-task results, pull request updates, restart notices) no longer
   count as the user's, in Claude, Codex and Antigravity sessions (D57).
 - Keep prompts typed in T3 Code for Claude sessions, as `USER (via T3)`; they were dropped, with their titles and

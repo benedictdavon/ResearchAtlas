@@ -101,8 +101,8 @@ agent state, then server transcripts.
 | `review_ledger` | Which sessions the knowledge base covers. Default: `reviewed_sessions.jsonl` next to `knowledge_dir` |
 | `roots` | Project folders. A session is selected if its working directory is under one, or if its text mentions one |
 | `cwd_also` | Extra folders that select a session by working directory only (e.g. the parent of several repos) |
-| `exclude_cwd` | Sessions started here are never selected. Include the atlas home, so work on the atlas isn't cited as research (D16) |
-| `exclude_ids` | Session ids or id prefixes to skip, with their subagents and forks, e.g. sessions that only tested the atlas (D20) |
+| `exclude_cwd` | Sessions started here are never selected. Include the atlas home, so work on the atlas isn't cited as research (D16). Findings logged from them earlier are not searched either (D61) |
+| `exclude_ids` | Session ids or id prefixes to skip, with their subagents and forks, e.g. sessions that only tested the atlas (D20). Takes effect at the next search; `refresh` lists what was kept from them (D61) |
 
 Subagents and forks of a selected session are always selected with it.
 
