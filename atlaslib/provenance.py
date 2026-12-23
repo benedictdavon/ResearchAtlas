@@ -9,16 +9,18 @@ When that record or the index is missing or damaged, an active rule hides what i
 import json
 import re
 
-from atlaslib.core import under, work_paths
+from atlaslib.core import id_matches, under, work_paths
 
 DEPARTED = "departed.jsonl"  # generated, in the work folder
 FIELDS = ("source", "id", "short_id", "cwd", "parent_id", "owner_session_id")
-CITED_RE = re.compile(r"\b(codex|claude|copilot|antigravity):([\w.-]+)", re.I)
+RELATIVES = ("parent_id", "owner_session_id")
+CITED_RE = re.compile(r"\b(codex|claude|copilot|antigravity):\s?([\w.-]+)", re.I)
+NAMED_RE = re.compile(r"\b(codex|claude|copilot|antigravity):\s?([0-9a-f]{8}[\w.-]*)", re.I)  # also outside brackets
 FILE_RE = re.compile(r"(codex|claude|copilot|antigravity)_(.+?)(?:_\d+)?\.md", re.I)
 
 
 def read_rows(path):
-    """(rows, complete). Not complete: the file is missing, or a line is damaged or names no session."""
+    """(rows, complete). Not complete: the file is missing, or a line is damaged or not a session row."""
     if not path.is_file():
         return [], False
     rows, complete = [], True
@@ -29,11 +31,35 @@ def read_rows(path):
             row = {}
         if row is None:
             continue
-        if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("source"), str):
+        if isinstance(row, dict) and row.get("id") and row.get("source") and all(_text(row.get(f)) for f in FIELDS):
             rows.append(row)
         else:
             complete = False
     return rows, complete
+
+
+def _text(value):
+    return value is None or isinstance(value, str)
+
+
+def read_index(wp):
+    """(rows, sound) of the session index. It is not sound when generated files show that rows are gone."""
+    rows, sound = read_rows(wp["sessions_index"])
+    known = {f"{r['source']}_{r.get('short_id')}.json" for r in rows}
+    if any(p.name not in known for p in wp["pathhits_dir"].glob("*.json")):
+        sound = False
+    if not rows and wp["paths"].is_file() and wp["paths"].stat().st_size:
+        sound = False
+    return rows, sound
+
+
+def evidence_damaged(wp):
+    """Whether records of sessions existed and are no longer complete. An atlas of an earlier version is not damaged:
+    it never had a DEPARTED file."""
+    departed = wp["work"] / DEPARTED
+    if departed.is_file() and not (read_rows(departed)[1] and wp["sessions_index"].is_file()):
+        return True
+    return wp["sessions_index"].is_file() and not read_index(wp)[1]
 
 
 def kept_text(knowledge):
@@ -49,12 +75,9 @@ def kept_text(knowledge):
 
 
 def cited_on(line):
-    """{(source, id)} of the sessions cited in brackets on one line."""
-    return {
-        (m.group(1).lower(), m.group(2).lower())
-        for part in re.findall(r"\[([^\]\n]*)\]", line)
-        for m in CITED_RE.finditer(part)
-    }
+    """{(source, id)} of the sessions that one line names: in brackets, or anywhere when it is plainly a session id."""
+    found = [m for part in re.findall(r"\[([^\]\n]*)\]", line) for m in CITED_RE.finditer(part)]
+    return {(m.group(1).lower(), m.group(2).lower().rstrip(".-")) for m in (*found, *NAMED_RE.finditer(line))}
 
 
 def cited_sessions(knowledge):
@@ -69,49 +92,64 @@ def cited_sessions(knowledge):
 
 
 def names(row, source, sid):
-    """Whether an id as written, often shortened, can mean this session."""
-    return row["source"] == source and ((row.get("short_id") or "").lower() == sid or row["id"].lower().startswith(sid))
+    """Whether an id as written can mean this session: often shortened, or with something added, as in a file name."""
+    short = (row.get("short_id") or "").lower()
+    return row["source"] == source and (row["id"].lower().startswith(sid) or (len(short) > 7 and sid.startswith(short)))
 
 
-def departed_rows(previous, known, candidates, indexed, cited):
-    """Rows for DEPARTED. `previous`: rows of the last index. `known`: the last DEPARTED rows.
+def departed_rows(previous, known, candidates, index, cited, damaged=False):
+    """Rows for DEPARTED. `previous`: rows of the last index. `known`: the last DEPARTED rows. `index`: the new index.
 
     basis "indexed": the session was in the index once. Kept for good, so that a rule added after its transcript was
         deleted still applies.
-    basis "excluded": never indexed, but kept text cites it, or it is an ancestor of a kept session. Kept while that is
-        so. Other excluded sessions, such as those of unrelated projects, leave no trace.
-    basis "not found": kept text cites it and no transcript is known. Looked for again by every `extract`."""
-    rows = {(r["source"], r["id"]): {**r, "basis": "indexed"} for r in previous}
-    rows |= {(r["source"], r["id"]): r for r in known if r.get("basis", "indexed") == "indexed"}
-    pool = {(r["source"], r["id"]): r for r in known if r.get("basis") == "excluded"}
-    pool |= {c["key"]: {**c, "short_id": c["short"], "basis": "excluded"} for c in candidates if c["excluded"]}
-    rows |= {key: r for key, r in pool.items() if key not in rows and any(names(r, *c) for c in cited)}
-    wanted = [*rows.values()]
-    while wanted:  # parents of parents, for rules that name an ancestor
+    basis "excluded": never indexed, but kept text cites it, or it is an ancestor of a session that is indexed or kept.
+    basis "ancestor": the same for an ancestor that nothing excludes yet: a later rule may name only the ancestor.
+    basis "not found": kept text cites it and no transcript is known. Looked for again by every `extract`.
+    basis "lost": the same, but records were `damaged`, so it may well be an excluded session.
+    All but the first go when nothing needs them. Other sessions, as of unrelated projects, leave no trace."""
+    indexed = {(r["source"], r["id"]) for r in index}
+    rows = {(r["source"], r["id"]): r for r in known if r.get("basis", "indexed") == "indexed"}
+    rows |= {(r["source"], r["id"]): {**r, "basis": "indexed"} for r in previous}
+    pool = {(r["source"], r["id"]): r for r in known if r.get("basis") in ("excluded", "ancestor")}
+    for c in candidates:
+        if c["key"] in rows:  # the transcript knows best where the session ran
+            rows[c["key"]] |= {k: c[k] for k in FIELDS if c.get(k)}
+        pool[c["key"]] = {**c, "short_id": c["short"], "basis": "excluded" if c["excluded"] else "ancestor"}
+    for key, r in pool.items():
+        if key not in rows and r["basis"] == "excluded" and any(names(r, *c) for c in cited):
+            rows[key] = r
+    wanted = [*rows.values(), *index]
+    while wanted:  # parents of parents
         r = wanted.pop()
-        key = (r["source"], r.get("parent_id"))
-        if key in pool and key not in rows:
-            rows[key] = pool[key]
-            wanted.append(pool[key])
-    have = [*rows.values(), *({"source": s, "id": i, "short_id": n} for (s, i), n in indexed.items())]
+        for key in ((r["source"], r.get(k)) for k in RELATIVES):
+            if key in pool and key not in rows and key not in indexed:
+                rows[key] = pool[key]
+                wanted.append(pool[key])
+    earlier = {(r["source"], r["id"]): r["basis"] for r in known if r.get("basis") in ("not found", "lost")}
+    have = [*rows.values(), *index]
     for source, sid in cited:
         if not any(names(r, source, sid) for r in have):
-            rows[source, sid] = {"source": source, "id": sid, "short_id": sid, "basis": "not found"}
-    kept = [{**{f: r.get(f) for f in FIELDS}, "basis": r["basis"]} for key, r in rows.items() if key not in indexed]
+            basis = earlier.get((source, sid)) or ("lost" if damaged else "not found")
+            rows[source, sid] = {"source": source, "id": sid, "short_id": sid, "basis": basis}
+    kept = [
+        {**{f: r.get(f) for f in FIELDS}, "basis": r.get("basis", "indexed")}
+        for key, r in rows.items()
+        if key not in indexed
+    ]
     return sorted(kept, key=lambda r: (r["source"], r["id"]))
 
 
 def excluded_sessions(rows, project):
     """{(source, id)} that the current rules exclude: by id prefix, by folder, and all their subagents and forks."""
-    prefixes, folders = tuple(project.get("exclude_ids") or ()), project.get("exclude_cwd") or []
+    prefixes, folders = project.get("exclude_ids") or (), project.get("exclude_cwd") or []
 
     def named(r):
-        return any(r.get(k) and r[k].startswith(prefixes) for k in ("id", "owner_session_id", "parent_id"))
+        return any(id_matches(r.get(k), prefixes) for k in ("id", *RELATIVES))
 
-    out = {(r["source"], r["id"]) for r in rows if (prefixes and named(r)) or under(r.get("cwd"), folders)}
+    out = {(r["source"], r["id"]) for r in rows if named(r) or under(r.get("cwd"), folders)}
     changed = True
     while changed:
-        more = {(r["source"], r["id"]) for r in rows if (r["source"], r.get("parent_id")) in out} - out
+        more = {(r["source"], r["id"]) for r in rows if any((r["source"], r.get(k)) in out for k in RELATIVES)} - out
         out |= more
         changed = bool(more)
     return out
@@ -122,7 +160,7 @@ class Sources:
 
     def __init__(self, cfg):
         wp, project = work_paths(cfg), cfg["project"]
-        self.index, index_ok = read_rows(wp["sessions_index"])
+        self.index, index_ok = read_index(wp)
         departed, _ = read_rows(wp["work"] / DEPARTED)  # a damaged row leaves its session "unknown"
         self.rows = self.index + departed
         self.excluded = excluded_sessions(self.rows, project)
@@ -152,7 +190,8 @@ class Sources:
             return "excluded"
         live = [r for r in hits if (r["source"], r["id"]) in self.indexed]
         if not live:
-            return "gone" if hits or self.sure else "unknown"
+            recorded = any(r.get("basis") != "lost" for r in hits)
+            return "gone" if recorded or self.sure else "unknown"
         return "stale" if all(r.get("stale") for r in live) else None
 
     def file_state(self, name):
@@ -161,7 +200,7 @@ class Sources:
         return self.state(m.group(1), m.group(2)) if m else None
 
     def line_states(self, line):
-        """States of the sessions cited in brackets on one line."""
+        """States of the sessions that one line names."""
         return {self.state(source, sid) for source, sid in cited_on(line)}
 
     def hidden_files(self):

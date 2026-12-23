@@ -823,21 +823,24 @@ evaluated later against this source-linked lookup. No model call, raw path argum
 - **Why (exclusion):** excluding a session removed it from the index and from session search, but `find` read every file in
   `findings/`, so what had been logged from it was still shown.
 - **Decision:** `find` does not search the findings of a session under `exclude_ids` or `exclude_cwd`, or of its
-  subagents and forks. This covers later parts (`_2`) and single lines that cite such a session. The rules are read from the
+  subagents and forks. This covers later parts (`_2`) and single lines that name such a session. The rules are read from the
   configuration at every search, so a new rule works before the next `extract`; until then stored paths are not
   searched, `read` refuses the session, and `paths` asks for `extract` first.
 - **Record:** the index forgets the folder and parent of a session that leaves it. `extract` therefore keeps
-  `departed.jsonl` in the work folder: source, ids, folder and parent, and no text. It holds (1) sessions that were
-  indexed once, so that a rule added after the transcript was deleted still applies; (2) excluded sessions that findings,
-  knowledge pages, handovers or facts cite, and their excluded ancestors, because a rule may name only the ancestor;
-  and (3) cited sessions without a known transcript. Other excluded sessions, such as those of unrelated projects,
-  leave no trace. Rows of kinds 2 and 3 go when nothing cites them.
+  `departed.jsonl` in the work folder: source, ids, folder and parent, and no text. It holds sessions that were indexed
+  once, so that a rule added after the transcript was deleted still applies; excluded sessions that findings, knowledge
+  pages, handovers or facts cite; parents and owners of indexed or recorded sessions, because a rule may name only the
+  parent; and cited sessions without a known transcript. All but the first go when nothing needs them. Other sessions,
+  such as excluded ones of unrelated projects, leave no trace.
 - **Not hidden:** a session whose transcript was deleted. Providers delete old logs, and the finding is then the only
   record. Hiding everything that is not indexed was rejected for this reason.
 - **When it cannot be told:** an active rule hides what it cannot judge. Without a sound session index, `find` searches no
   sessions and no stored paths, and `paths`, `read` and `check-claims` refuse. A finding that cites a session without
   any record is held back. Each case says so and names `refresh` as the way out. With no rule there is nothing to hide,
   so a hand-built folder without an index works as before.
+- **Damaged records:** a line that cannot be read, an index that lost rows for which other generated files exist, or a
+  missing index beside `departed.jsonl`. `extract` cannot restore such evidence. If a cited session is unknown after
+  that, its findings stay held back and `extract` warns, until the record is restored or `departed.jsonl` is deleted.
 - **Interruption:** `departed.jsonl` is installed together with the index. After a crash both are rolled back by the next
   command that writes. **Run `extract` or `refresh` with this version before going back to an older one**: older code does
   not know the file in the journal, stops, and changes nothing.

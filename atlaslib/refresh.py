@@ -12,7 +12,7 @@ import time
 from collections import Counter
 
 from atlaslib import path_text
-from atlaslib.claims import FINDING_PATHS, MARKED_RE, PATHS_FIELD_RE, claim_folders, resolve, stored_checks
+from atlaslib.claims import FINDING_PATHS, MARKED_RE, PATHS_FIELD_RE, claim_folders, reported_checks, resolve
 from atlaslib.core import read_jsonl, work_paths, write_jsonl
 from atlaslib.extract import cmd_extract
 from atlaslib.paths import _paths_now_iso, cmd_paths, verify_paths
@@ -131,20 +131,26 @@ def finding_paths(cfg, sources):
 
 
 def check_findings(cfg, sources, rows, before):
-    """Check every path of the findings, reusing what this refresh has just verified (`rows`), and store the rest for
-    `find`. `before`: the checks stored earlier. Prints counts, and the paths that were there and no longer are."""
+    """Check every path of the findings, reusing what this refresh has just verified (`rows`), and store the results.
+    `before`: what the last refresh knew. Prints counts, and the paths that were there and no longer are."""
     wanted = finding_paths(cfg, sources)
     fresh = {path_text.key(r["path"]): r for r in rows}
     rest = sorted({p for (_, *full), _, _ in wanted for p in full if path_text.key(p) not in fresh})
     checked = verify_paths(rest, cfg["paths"]["verify_timeout_s"])
-    write_jsonl(work_paths(cfg)["work"] / FINDING_PATHS, [{"path": p, **checked[p]} for p in rest])
     now = {**{path_text.key(p): r for p, r in checked.items()}, **fresh}
+    stored = []
+    for p in dict.fromkeys(p for (_, *full), _, _ in wanted for p in full):
+        r = now[path_text.key(p)]
+        sighted = r["checked_at"] if r["status"] == "exists" else before.get(path_text.key(p), (None,) * 3)[2]
+        stored.append({"path": p, **{k: r.get(k) for k in ("status", "checked_at", "error")}, "last_seen": sighted})
+    write_jsonl(work_paths(cfg)["work"] / FINDING_PATHS, stored)
     counts, lost = Counter(), {}
     for (relative, *full), places in _by_meaning(wanted).items():
-        # The same rule for then and now, over the same places. A place that was not looked at then counts as unknown.
-        earlier = resolve(before.get(path_text.key(p), (None,))[0] for p in full)
+        # The same rule for then and now. Then: over the places that were looked at, so that a new one changes nothing.
+        then = [before[key] for p in full if (key := path_text.key(p)) in before]
+        earlier = resolve(c[0] for c in then)
         status = resolve(now[path_text.key(p)]["status"] for p in full)
-        seen = earlier == "exists" or any(was for was, _ in places)
+        seen = any(c[2] for c in then) or any(was for was, _ in places)
         counts["not found (relative)" if relative and status == "missing" and not seen else status] += 1
         if status in ("missing", "unreachable") and seen:
             path = next(p for p in full if now[path_text.key(p)]["status"] == status)
@@ -274,7 +280,7 @@ def cmd_refresh(cfg, args):
     )
 
     old_paths = {r["path"] for r in read_jsonl(wp["paths"])} if wp["paths"].exists() else None
-    before = stored_checks(cfg)
+    before = reported_checks(cfg)
     t0 = time.monotonic()
     rc, out = run_quiet(cmd_paths, cfg, argparse.Namespace(no_verify=False))
     if rc:

@@ -27,13 +27,14 @@ MARKERS = {
     **{"root": "zqroot", "part2": "zqpart", "subagent": "zqsub", "fork": "zqfork", "orphan": "zqorphan"},
     **{"claude": "zqclaude", "claude_subagent": "zqagent", "copied": "zqcopied", "path": "zqpath", "tool": "zqtool"},
     **{"copilot_chat": "zqchat", "copilot_agent": "zqcopagent", "copilot_transcript": "zqtranscript"},
-    **{"antigravity": "zqgravity", "antigravity_subagent": "zqgravsub"},
+    **{"antigravity": "zqgravity", "antigravity_subagent": "zqgravsub", "subagent_tool": "zqchildtool"},
 }
 OTHERS = {  # provider sessions besides Codex and Claude: marker -> (source, id)
     **{"copilot_chat": ("copilot", CHAT), "copilot_agent": ("copilot", COPILOT_AGENT)},
     **{"copilot_transcript": ("copilot", TRANSCRIPT), "antigravity": ("antigravity", GRAVITY)},
     "antigravity_subagent": ("antigravity", GRAVITY_SUB),
 }
+TOOLS = (MARKERS["tool"], MARKERS["subagent_tool"])
 EVERY_RULE = [ROOT[:13], ORPHAN[:13], CHAT, *(sid[:8] for sid in (CLAUDE, COPILOT_AGENT, TRANSCRIPT, GRAVITY))]
 
 
@@ -51,8 +52,9 @@ class Lab:
         say = "Always use snake_case names in Python code"
         self.orphan = self.codex(ORPHAN, f"{say} {m['orphan']}")
         self.codex(ROOT, f"{say} {m['root']}. Data: {self.data.as_posix()}", tool=MARKERS["tool"])
-        self.codex(SUB, m["subagent"], parent_thread_id=ROOT)
-        self.codex(FORK, m["fork"], forked_from_id=ROOT)
+        # Outside the folder that the folder rule names: only their parent is inside.
+        self.codex(SUB, m["subagent"], cwd=self.project, tool=m["subagent_tool"], parent_thread_id=ROOT)
+        self.codex(FORK, m["fork"], cwd=self.project, forked_from_id=ROOT)
         self.codex(KEEP, f"{say} keeper", cwd=self.project, tool="keepertool")
         self.claude(CLAUDE, f"{say} {m['claude']}")
         self.claude(CLAUDE, m["claude_subagent"], agent=AGENT)
@@ -203,7 +205,7 @@ new_path_min_sessions = 1
         yield from (("instructions",), ("instructions", "--standing"), ("state",))
         yield from (("observations", "read"), ("observations", "search", WORD, "failed"))
         yield from (("retrieve", WORD), ("retrieve", "--include-tools", WORD, "failed"))
-        yield from (("tool-result", "--call-id", f"call_{name}") for name in (MARKERS["tool"], "keepertool"))
+        yield from (("tool-result", "--call-id", f"call_{name}") for name in (*TOOLS, "keepertool"))
         yield ("read", f"codex:{KEEP[:13]}")
 
     def writers(self):
@@ -226,7 +228,7 @@ new_path_min_sessions = 1
             if argv[1].endswith(ORPHAN[:13]) or phase == "refreshed":
                 return "no indexed session"
             return "is excluded by the configuration" if phase == "ruled" else None
-        if argv[0] == "tool-result" and MARKERS["tool"] in argv[2] and phase != "open":
+        if argv[0] == "tool-result" and "keeper" not in argv[2] and phase != "open":
             return "no matching action/result pair"
         if phase == "ruled" and argv[0] in ("instructions", "retrieve"):
             return "stale or incompatible index"
@@ -246,7 +248,7 @@ new_path_min_sessions = 1
             if "Traceback" in text or (bool(code) if refusal is None else not code or refusal not in text):
                 wrong.append(f"{name}: exit {code}, expected {refusal or 'success'}: {text[-200:]}")
             found = sorted(k for k, m in MARKERS.items() if m in text.lower() and m not in name.lower())
-            if argv[0] == "tool-result" and MARKERS["tool"] in name and "1 failed" in text:
+            if argv[0] == "tool-result" and "keeper" not in name and "1 failed" in text:
                 found.append("tool output")
             if found:
                 leaks[name] = found
@@ -309,12 +311,12 @@ class SweepTests(unittest.TestCase):
         """Markers in the findings and sessions that one search shows, without the shared path and tool."""
         text = lab.run("find", "--limit", "50", *option, WORD)
         self.assertIn("keeper", text)
-        return {name for name, marker in MARKERS.items() if marker in text} - {"path", "tool"}
+        return {name for name, marker in MARKERS.items() if marker in text} - {"path", "tool", "subagent_tool"}
 
     def test_each_copilot_and_antigravity_session_on_its_own(self):
         """One rule hides exactly its own session, and for Antigravity the subagent with it. All others stay visible."""
         lab = self.lab()
-        everything = {name for name in MARKERS if name not in ("path", "tool")}
+        everything = {name for name in MARKERS if name not in ("path", "tool", "subagent_tool")}
         reads = {marker: ("read", f"{source}:{sid[:8]}") for marker, (source, sid) in OTHERS.items()}
         for marker, (_, sid) in OTHERS.items():
             gone = {"antigravity", "antigravity_subagent"} if marker == "antigravity" else {marker}

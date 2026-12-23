@@ -442,7 +442,10 @@ def cmd_find(cfg, args):
     elif sources.newly_excluded:
         print("note: the exclusion rules changed after the last extract; run refresh. Stored paths are not searched.")
     if held := unchecked_findings(folder, sources):
-        print(f"note: {held} findings are not searched until the exclusion rules can be checked; run refresh.")
+        print(
+            f"note: {held} findings are not searched until the exclusion rules can be checked; run refresh and see its "
+            "warnings."
+        )
     # A successful paths rebuild clears this marker. Do not surface old paths during recovery, or paths that may come
     # from a session excluded since.
     current = not ((wp["work"] / ".paths-dirty").exists() or sources.newly_excluded or sources.blind)

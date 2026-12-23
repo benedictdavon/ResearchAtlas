@@ -1,5 +1,6 @@
 """Defects found in the independent review of D61, each reproduced before it was fixed. Synthetic sessions only."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -230,9 +231,202 @@ class TieTests(ProvenanceCase):
         ):
             self.assertEqual(self.order(text, dated), "ba", text)
 
+    def test_two_citations_in_one_bracket(self):
+        two = f"Cutoff is 0.52 [codex:{ONE[:13]} 2026-01-01 L8; codex:{TWO[:13]} 2026-11-20 L9]"
+        self.assertEqual(self.order(f"Cutoff is 0.35 [codex:{ONE[:13]} 2026-10-10 L8]", two), "ba")
+
     def test_equal_dates_keep_file_order(self):
         same = f"Cutoff is 0.5 [codex:{TWO[:13]} 2026-10-20 L8]"
         self.assertEqual(self.order(same, same, "Cutoff is 1", "Cutoff is 2"), "abcd")
+
+
+class SecondReviewTests(ProvenanceCase):
+    """Defects that a review of the first fixes found."""
+
+    def setUp(self):
+        super().setUp()
+        self.wp = work_paths(self.cfg)
+        self.private = ROOT_DP + "/private"
+
+    def child(self, **meta):
+        """A session in the project whose finding and text say `child`."""
+        self.session(CHILD, "2026-10-25", "amber child", **meta)
+        self.finding(CHILD, "2026-10-25", "Amber child is 68")
+
+    def assert_child_hidden(self, *when):
+        out = self.found()
+        self.assertNotIn("amber child", out, when)
+        self.assertNotIn("child is 68", out, when)
+        self.assertIn("queue is 8", out, when)
+
+    def test_an_index_that_lost_whole_lines_is_not_sound(self):
+        self.child(cwd=self.private)
+        self.raw[CHILD].write_text(
+            self.raw[CHILD]
+            .read_text(encoding="utf-8")
+            .replace("amber child", f"amber child {self.private}/secret.csv"),
+            encoding="utf-8",
+        )
+        self.cli("refresh")
+        self.assertIn("secret.csv", self.found("secret"))
+        self.rules(cwd=self.private)
+        index = self.wp["sessions_index"]
+        rows = index.read_text(encoding="utf-8").splitlines(keepends=True)
+        stored = self.wp["paths"].read_bytes()
+        for text in ("", "\n", "".join(x for x in rows if CHILD not in x)):
+            index.write_text(text, encoding="utf-8")
+            out = self.found("secret")
+            self.assertNotIn("secret.csv", out, repr(text[:20]))
+            self.assertIn("missing or damaged", out)
+            rc, _, err = self.cli("paths")
+            self.assertEqual((rc, "run extract" in err), (1, True))
+            self.assertEqual(self.wp["paths"].read_bytes(), stored)
+
+    def test_an_atlas_without_sessions_is_sound(self):
+        for path in self.raw.values():
+            path.unlink()
+        self.cli("refresh")
+        self.assertNotIn("missing or damaged", self.found())
+
+    def test_evidence_that_was_damaged_is_not_taken_for_absent(self):
+        for name in ("departed.jsonl", "sessions.jsonl"):
+            with self.subTest(name):
+                self.rules()
+                self.child(cwd=self.private)
+                self.cli("extract")
+                self.raw[CHILD].unlink()
+                if name == "departed.jsonl":
+                    self.cli("extract")
+                self.rules(cwd=self.private)
+                path = self.wp["work"] / name
+                text = path.read_text(encoding="utf-8")
+                path.write_text("".join(x[:-20] + "\n" if CHILD in x else x + "\n" for x in text.splitlines()), "utf-8")
+                self.assert_child_hidden("damaged")
+                for _ in range(2):  # extract cannot restore what is lost, so it must not start to show it
+                    rc, _, err = self.cli("extract")
+                    self.assertEqual(rc, 0)
+                    self.assert_child_hidden("after extract")
+                self.assertIn("damaged", err)
+                (self.wp["work"] / "departed.jsonl").unlink()  # the documented way to accept the loss
+                self.cli("extract")
+                self.assertIn("child is 68", self.found())
+
+    def test_owner_and_never_indexed_parents_count(self):
+        outside = "/home/user/other/app"
+        self.session(ONE, "2026-10-10", "amber start", cwd=outside)
+        for path in self.findings.glob(f"codex_{ONE[:13]}*"):
+            path.unlink()
+        self.child(parent_thread_id=ONE)
+        self.cli("extract", "--force")
+        self.assertIn("child is 68", self.found())
+        self.raw[ONE].unlink()
+        self.cli("extract")
+        self.rules(cwd=outside)
+        self.assert_child_hidden("at once")
+        self.cli("extract")
+        self.assert_child_hidden("after extract")
+
+    def test_other_ways_to_write_the_same_session(self):
+        self.child(cwd=self.private)
+        self.cli("extract")
+        short = CHILD[:13]
+        names = (f"codex_{short}_part2.md", f"codex_{short}-2.md", f"codex_{short} (copy).md", f"codex_{short}_2_3.md")
+        lines = (
+            f"Amber child is 68 [codex:{short}. 2026-10-25]",
+            f"Amber child is 68 [codex: {short} 2026-10-25]",
+            f"Amber child is 68 (codex:{short} 2026-10-25 L8)",
+            f"Amber child is 68 | codex:{short} 2026-10-25 L8",
+        )
+        for rule in ({"cwd": self.private}, {"ids": [short]}):
+            self.rules()
+            self.cli("extract")
+            for name, text in (*((n, "Amber child is 68") for n in names), *(("notes.md", x) for x in lines)):
+                with self.subTest(name=name, text=text, rule=rule):
+                    path = self.findings / name
+                    path.write_text(f"# F\n\n## RESULTS\n- {text}\n", encoding="utf-8")
+                    self.rules(**rule)
+                    self.assert_child_hidden("at once")
+                    self.cli("extract")
+                    self.assert_child_hidden("after extract")
+                    path.unlink()
+
+    def test_the_case_of_an_id_rule_does_not_matter(self):
+        self.child()
+        self.cli("extract")
+        self.rules(ids=[CHILD[:13].upper()])
+        for _ in range(2):
+            self.assert_child_hidden()
+            self.assertNotEqual(self.cli("read", f"codex:{CHILD[:13]}")[0], 0)
+            self.cli("extract")
+
+    def test_records_of_an_unexpected_shape(self):
+        """Rows without a basis (earlier commits of this change) or with wrong types must not stop any command."""
+        self.child(cwd=self.private)
+        self.cli("extract")
+        self.raw[CHILD].unlink()
+        self.cli("extract")
+        path = self.wp["work"] / "departed.jsonl"
+        row = next(r for r in read_jsonl(path) if r["id"] == CHILD)
+        for change in ({"basis": None}, {"parent_id": []}, {"short_id": 7}, {"cwd": 1}):
+            with self.subTest(change):
+                dump_jsonl(path, [{k: v for k, v in {**row, **change}.items() if k != "basis" or v}])
+                self.rules(cwd=self.private)
+                for _ in range(2):
+                    self.assert_child_hidden(change)
+                    self.assertEqual(self.cli("extract")[0], 0)
+
+
+class LostPathHistoryTests(LostRelativePathTests):
+    def test_paths_and_a_skipped_check_do_not_swallow_the_report(self):
+        for between in (["paths"], ["refresh", "--no-verify-cited"]):
+            with self.subTest(between):
+                name = (self.top / "table.csv").as_posix()
+                self.session(ONE, "2026-10-10", f"amber start {name}", cwd=str(self.top))
+                self.finding(ONE, "2026-10-10", f"Amber table | paths: `{name}` |")
+                Path(name).write_text("x", encoding="utf-8")
+                self.cfg_path.write_text(
+                    self.cfg_path.read_text(encoding="utf-8").replace('"/mnt/data"', f'"{self.top.as_posix()}"'),
+                    "utf-8",
+                )
+                self.assertEqual(self.lost()[0], 0)
+                self.assertIn(name, {r["path"] for r in read_jsonl(work_paths(self.cfg)["paths"])})
+                Path(name).unlink()
+                self.assertEqual(self.cli(*between)[0], 0)
+                self.assertEqual(self.lost()[0], 1)
+                self.assertEqual(self.lost()[0], 0)
+
+    def test_a_file_that_was_seen_is_missing_not_unknown(self):
+        (self.top / "data.csv").write_text("x", encoding="utf-8")
+        self.lost()
+        (self.top / "data.csv").unlink()
+        for _ in range(2):
+            out = self.lost()[1]
+            self.assertIn("no longer OK: 1;", out)
+            self.assertRegex(self.found(), r"`data.csv` \[last checked [^\]]+: missing\]")
+
+    def test_a_new_folder_does_not_repeat_the_report(self):
+        (self.top / "data.csv").write_text("x", encoding="utf-8")
+        self.lost()
+        (self.top / "data.csv").unlink()
+        self.assertEqual(self.lost()[0], 1)
+        (self.top / "more").mkdir()
+        text = self.cfg_path.read_text(encoding="utf-8")
+        here, more = json.dumps(str(self.sub)), json.dumps(str(self.top / "more"))
+        self.cfg_path.write_text(text.replace(here, f"{here}, {more}", 1), encoding="utf-8")
+        self.assertEqual(self.lost()[0], 0)
+
+    def test_every_cited_session_gives_a_folder(self):
+        other = self.tmp / "proj" / "elsewhere"
+        other.mkdir()
+        self.session(TWO, "2026-10-20", "amber later", cwd=str(other))
+        path = self.finding(ONE, "2026-10-10", "Amber both | paths: `t.csv` |")
+        text = path.read_text(encoding="utf-8").rstrip("\n")
+        path.write_text(f"{text} [codex:{TWO[:13]} 2026-10-20 L8]\n", encoding="utf-8")
+        (other / "t.csv").write_text("x", encoding="utf-8")
+        self.lost()
+        self.assertRegex(self.found("both"), r"`t.csv` \[last checked [^\]]+: existed\]")
+        (other / "t.csv").unlink()
+        self.assertEqual(self.lost()[0], 1)
 
 
 if __name__ == "__main__":

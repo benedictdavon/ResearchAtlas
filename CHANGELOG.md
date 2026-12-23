@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
   date in the text (D61).
 - With an exclusion rule active and the session index missing or damaged, `find` no longer searches sessions and stored
   paths, and `paths` refuses, instead of ignoring the rule (D61).
+- `tool-result` no longer returns tool calls of a subagent or fork whose parent is excluded by `exclude_cwd`, and
+  `exclude_ids` works in any letter case (D61).
 - Prompts that T3 Code writes itself (delegated-task results, pull request updates, restart notices) no longer
   count as the user's, in Claude, Codex and Antigravity sessions (D57).
 - Keep prompts typed in T3 Code for Claude sessions, as `USER (via T3)`; they were dropped, with their titles and

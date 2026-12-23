@@ -149,7 +149,7 @@ Excluding hides a session from the commands. **It is not a deletion and not a pr
 | Provider transcripts, saved `refresh` reports, Git history, backups | Not touched |
 
 If the session index is missing or damaged while a rule is active, `find` does not search sessions or stored paths, and says
-so. Run `refresh` to rebuild it.
+so. Run `refresh` to rebuild it. Findings whose session cannot be judged after that stay held back, with a warning.
 
 To remove the content:
 

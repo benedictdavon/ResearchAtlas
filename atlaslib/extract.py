@@ -12,8 +12,26 @@ from collections import Counter
 from pathlib import Path
 
 from atlaslib import path_text, publication
-from atlaslib.core import ProjectMatcher, _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
-from atlaslib.provenance import DEPARTED, cited_sessions, departed_rows, excluded_sessions, read_rows
+from atlaslib.core import (
+    ProjectMatcher,
+    _iso,
+    collapse_ws,
+    id_matches,
+    path_regex,
+    read_jsonl,
+    under,
+    work_paths,
+    write_jsonl,
+)
+from atlaslib.provenance import (
+    DEPARTED,
+    RELATIVES,
+    cited_sessions,
+    departed_rows,
+    evidence_damaged,
+    excluded_sessions,
+    read_rows,
+)
 from atlaslib.sources import SOURCES
 from atlaslib.transcript_io import open_transcript, plain_name
 
@@ -103,7 +121,7 @@ def unavailable(cfg, prev, cands):
         if key in seen:
             continue
         source, sid = key
-        if any(sid.startswith(x) for x in cfg["project"].get("exclude_ids", [])):
+        if id_matches(sid, cfg["project"].get("exclude_ids", [])):
             continue
         if under(rec.get("cwd"), cfg["project"]["exclude_cwd"]):
             continue
@@ -163,7 +181,7 @@ def select_candidates(cands, cfg, known=()):
     ex_ids = tuple(proj.get("exclude_ids", []))
     for c in cands:
         c["excluded"] = under(c["cwd"], excl) or bool(
-            ex_ids and any((c.get(k) or "").startswith(ex_ids) for k in ("id", "owner_session_id", "parent_id"))
+            ex_ids and any(id_matches(c.get(k), ex_ids) for k in ("id", *RELATIVES))
         )
     # Children of an excluded session (subagents, forks) are excluded too (D20).
     gone = excluded_sessions(known, proj)
@@ -172,7 +190,7 @@ def select_candidates(cands, cfg, known=()):
         changed = False
         out = gone | {c["key"] for c in cands if c["excluded"]}
         for c in cands:
-            if not c["excluded"] and c["parent_id"] and (c["source"], c["parent_id"]) in out:
+            if not c["excluded"] and any((c["source"], c.get(k)) in out for k in RELATIVES):
                 c["excluded"] = changed = True
     sel = {}
     for c in cands:
@@ -395,6 +413,7 @@ def extract_staged(cfg, args, wp, stage):
     ctx["prev"] = prior_candidates
     # Sessions seen before: the last index, and those that have left it (D61).
     left, _ = read_rows(wp["work"] / DEPARTED)
+    damaged = evidence_damaged(wp)
     sel = select_candidates(cands, cfg, [*left, *prev.values()])
     for mod in SOURCES.values():
         mod.prepare(cfg, ctx)
@@ -492,9 +511,16 @@ def extract_staged(cfg, args, wp, stage):
             kept += 1
 
     # Remember sessions that are excluded or left the index, so their findings can be told apart later (D61).
-    indexed = {(r["source"], r["id"]): r["short_id"] for r in rows}
     cited = cited_sessions(cfg["project"]["knowledge_dir"])
-    write_jsonl(stage / DEPARTED, departed_rows(prev.values(), left, cands, indexed, cited))
+    departed = departed_rows(prev.values(), left, cands, rows, cited, damaged)
+    write_jsonl(stage / DEPARTED, departed)
+    if lost := sum(r["basis"] == "lost" for r in departed):
+        print(
+            f"warning: session records were damaged. {lost} cited session(s) can no longer be judged by the exclusion "
+            f"rules, so their findings are held back while a rule is active. Restore {DEPARTED} from a backup, or "
+            "delete it to show them.",
+            file=sys.stderr,
+        )
 
     # Publish the index, changed pairs and removals in one recoverable operation.
     rows.sort(key=lambda r: (r["start"] or "", r["source"], r["id"]))
