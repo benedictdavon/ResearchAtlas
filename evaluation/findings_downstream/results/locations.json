@@ -1,0 +1,481 @@
+{
+ "glacier": {
+  "labels-old": {
+   "source": "codex",
+   "short_id": "01a29dfd-06c0",
+   "date": "2026-07-06",
+   "session_file": "work/glacier/sessions/codex_01a29dfd-06c0.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/glacier/findings/codex_01a29dfd-06c0.md",
+   "findings_line": 80
+  },
+  "alt-august": {
+   "source": "claude",
+   "short_id": "514af0a0",
+   "date": "2026-07-21",
+   "session_file": "work/glacier/sessions/claude_514af0a0.md",
+   "session_lines": [
+    11,
+    54
+   ],
+   "session_line": 34,
+   "findings_file": "projects/glacier/findings/claude_514af0a0.md",
+   "findings_line": 72
+  },
+  "alt-july": {
+   "source": "claude",
+   "short_id": "514af0a0",
+   "date": "2026-07-21",
+   "session_file": "work/glacier/sessions/claude_514af0a0.md",
+   "session_lines": [
+    58,
+    101
+   ],
+   "session_line": 95,
+   "findings_file": "projects/glacier/findings/claude_514af0a0.md",
+   "findings_line": 79
+  },
+  "cut-old": {
+   "source": "codex",
+   "short_id": "01a21997-90d7",
+   "date": "2026-08-05",
+   "session_file": "work/glacier/sessions/codex_01a21997-90d7.md",
+   "session_lines": [
+    56,
+    59
+   ],
+   "session_line": 57,
+   "findings_file": "projects/glacier/findings/codex_01a21997-90d7.md",
+   "findings_line": 7
+  },
+  "cut-run-44": {
+   "source": "codex",
+   "short_id": "01a21997-90d7",
+   "date": "2026-08-05",
+   "session_file": "work/glacier/sessions/codex_01a21997-90d7.md",
+   "session_lines": [
+    11,
+    55
+   ],
+   "session_line": 29,
+   "findings_file": "projects/glacier/findings/codex_01a21997-90d7.md",
+   "findings_line": 16
+  },
+  "cut-run-41": {
+   "source": "codex",
+   "short_id": "01a21997-90d7",
+   "date": "2026-08-05",
+   "session_file": "work/glacier/sessions/codex_01a21997-90d7.md",
+   "session_lines": [
+    11,
+    55
+   ],
+   "session_line": 31,
+   "findings_file": "projects/glacier/findings/codex_01a21997-90d7.md",
+   "findings_line": 18
+  },
+  "cut-run-43": {
+   "source": "codex",
+   "short_id": "01a21997-90d7",
+   "date": "2026-08-05",
+   "session_file": "work/glacier/sessions/codex_01a21997-90d7.md",
+   "session_lines": [
+    11,
+    55
+   ],
+   "session_line": 36,
+   "findings_file": "projects/glacier/findings/codex_01a21997-90d7.md",
+   "findings_line": 21
+  },
+  "cut-run-42": {
+   "source": "codex",
+   "short_id": "01a21997-90d7",
+   "date": "2026-08-05",
+   "session_file": "work/glacier/sessions/codex_01a21997-90d7.md",
+   "session_lines": [
+    60,
+    104
+   ],
+   "session_line": 86,
+   "findings_file": "projects/glacier/findings/codex_01a21997-90d7.md",
+   "findings_line": 34
+  },
+  "tiles-first": {
+   "source": "claude",
+   "short_id": "3d403426",
+   "date": "2026-08-19",
+   "session_file": "work/glacier/sessions/claude_3d403426.md",
+   "session_lines": [
+    58,
+    101
+   ],
+   "session_line": 72,
+   "findings_file": "projects/glacier/findings/claude_3d403426.md",
+   "findings_line": 69
+  },
+  "tiles-final": {
+   "source": "claude",
+   "short_id": "3d403426",
+   "date": "2026-08-19",
+   "session_file": "work/glacier/sessions/claude_3d403426.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/glacier/findings/claude_3d403426.md",
+   "findings_line": 73
+  },
+  "labels-new": {
+   "source": "codex",
+   "short_id": "01a21605-7c0c",
+   "date": "2026-09-02",
+   "session_file": "work/glacier/sessions/codex_01a21605-7c0c.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/glacier/findings/codex_01a21605-7c0c.md",
+   "findings_line": 7
+  },
+  "sept-weather": {
+   "source": "claude",
+   "short_id": "39572d5a",
+   "date": "2026-09-16",
+   "session_file": "work/glacier/sessions/claude_39572d5a.md",
+   "session_lines": [
+    57,
+    100
+   ],
+   "session_line": 66,
+   "findings_file": "projects/glacier/findings/claude_39572d5a.md",
+   "findings_line": 73
+  },
+  "cut-new": {
+   "source": "codex",
+   "short_id": "01a26012-f296",
+   "date": "2026-10-07",
+   "session_file": "work/glacier/sessions/codex_01a26012-f296.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/glacier/findings/codex_01a26012-f296.md",
+   "findings_line": 7
+  },
+  "iou-final": {
+   "source": "claude",
+   "short_id": "ea98b434",
+   "date": "2026-10-20",
+   "session_file": "work/glacier/sessions/claude_ea98b434.md",
+   "session_lines": [
+    11,
+    54
+   ],
+   "session_line": 27,
+   "findings_file": "projects/glacier/findings/claude_ea98b434.md",
+   "findings_line": 9
+  },
+  "iou-other": {
+   "source": "claude",
+   "short_id": "ea98b434",
+   "date": "2026-10-20",
+   "session_file": "work/glacier/sessions/claude_ea98b434.md",
+   "session_lines": [
+    58,
+    102
+   ],
+   "session_line": 64,
+   "findings_file": "projects/glacier/findings/claude_ea98b434.md",
+   "findings_line": 19
+  },
+  "alt-october": {
+   "source": "claude",
+   "short_id": "ea98b434",
+   "date": "2026-10-20",
+   "session_file": "work/glacier/sessions/claude_ea98b434.md",
+   "session_lines": [
+    11,
+    54
+   ],
+   "session_line": 26,
+   "findings_file": "projects/glacier/findings/claude_ea98b434.md",
+   "findings_line": 68
+  },
+  "labels-draft": {
+   "source": "codex",
+   "short_id": "01a2cbee-f9d8",
+   "date": "2026-11-03",
+   "session_file": "work/glacier/sessions/codex_01a2cbee-f9d8.md",
+   "session_lines": [
+    57,
+    100
+   ],
+   "session_line": 95,
+   "findings_file": "projects/glacier/findings/codex_01a2cbee-f9d8.md",
+   "findings_line": 68
+  }
+ },
+ "harbor": {
+  "gap-old": {
+   "source": "claude",
+   "short_id": "46828a85",
+   "date": "2026-07-15",
+   "session_file": "work/harbor/sessions/claude_46828a85.md",
+   "session_lines": [
+    11,
+    33
+   ],
+   "session_line": 15,
+   "findings_file": "projects/harbor/findings/claude_46828a85.md",
+   "findings_line": 27
+  },
+  "gap-new": {
+   "source": "claude",
+   "short_id": "46828a85",
+   "date": "2026-08-11",
+   "session_file": "work/harbor/sessions/claude_46828a85.md",
+   "session_lines": [
+    87,
+    90
+   ],
+   "session_line": 88,
+   "findings_file": "projects/harbor/findings/claude_46828a85_2.md",
+   "findings_line": 7
+  },
+  "router-two": {
+   "source": "codex",
+   "short_id": "01a25424-7c04",
+   "date": "2026-07-29",
+   "session_file": "work/harbor/sessions/codex_01a25424-7c04.md",
+   "session_lines": [
+    57,
+    100
+   ],
+   "session_line": 82,
+   "findings_file": "projects/harbor/findings/codex_01a25424-7c04.md",
+   "findings_line": 83
+  },
+  "router-licence": {
+   "source": "claude",
+   "short_id": "dec16eb4",
+   "date": "2026-08-20",
+   "session_file": "work/harbor/sessions/claude_dec16eb4.md",
+   "session_lines": [
+    11,
+    53
+   ],
+   "session_line": 18,
+   "findings_file": "projects/harbor/findings/claude_dec16eb4.md",
+   "findings_line": 30
+  },
+  "router-pick": {
+   "source": "codex",
+   "short_id": "01a26763-1a02",
+   "date": "2026-09-08",
+   "session_file": "work/harbor/sessions/codex_01a26763-1a02.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/harbor/findings/codex_01a26763-1a02.md",
+   "findings_line": 7
+  },
+  "split-winter": {
+   "source": "claude",
+   "short_id": "4d8b3bfb",
+   "date": "2026-09-22",
+   "session_file": "work/harbor/sessions/claude_4d8b3bfb.md",
+   "session_lines": [
+    11,
+    53
+   ],
+   "session_line": 39,
+   "findings_file": "projects/harbor/findings/claude_4d8b3bfb.md",
+   "findings_line": 70
+  },
+  "eta-autumn": {
+   "source": "claude",
+   "short_id": "5fc40db1",
+   "date": "2026-10-21",
+   "session_file": "work/harbor/sessions/claude_5fc40db1.md",
+   "session_lines": [
+    58,
+    101
+   ],
+   "session_line": 86,
+   "findings_file": "projects/harbor/findings/claude_5fc40db1.md",
+   "findings_line": 29
+  },
+  "eta-summer": {
+   "source": "claude",
+   "short_id": "5fc40db1",
+   "date": "2026-10-21",
+   "session_file": "work/harbor/sessions/claude_5fc40db1.md",
+   "session_lines": [
+    58,
+    101
+   ],
+   "session_line": 92,
+   "findings_file": "projects/harbor/findings/claude_5fc40db1.md",
+   "findings_line": 31
+  },
+  "file:src/eta/predict.py#horizon_hours=36": {
+   "path": "src/eta/predict.py",
+   "line": 4,
+   "text": "def predict_eta(track, route, horizon_hours=36, step_minutes=10):"
+  }
+ },
+ "orchard": {
+  "feed-march": {
+   "source": "claude",
+   "short_id": "ea23b7fc",
+   "date": "2026-02-10",
+   "session_file": "work/orchard/sessions/claude_ea23b7fc.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/orchard/findings/claude_ea23b7fc.md",
+   "findings_line": 7
+  },
+  "feed-now": {
+   "source": "claude",
+   "short_id": "2393c16e",
+   "date": "2026-05-12",
+   "session_file": "work/orchard/sessions/claude_2393c16e.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/orchard/findings/claude_2393c16e.md",
+   "findings_line": 7
+  },
+  "base-ridge": {
+   "source": "codex",
+   "short_id": "01a215ea-7132",
+   "date": "2026-06-18",
+   "session_file": "work/orchard/sessions/codex_01a215ea-7132.md",
+   "session_lines": [
+    11,
+    54
+   ],
+   "session_line": 38,
+   "findings_file": "projects/orchard/findings/codex_01a215ea-7132.md",
+   "findings_line": 14
+  },
+  "base-naive": {
+   "source": "codex",
+   "short_id": "01a215ea-7132",
+   "date": "2026-06-18",
+   "session_file": "work/orchard/sessions/codex_01a215ea-7132.md",
+   "session_lines": [
+    58,
+    101
+   ],
+   "session_line": 62,
+   "findings_file": "projects/orchard/findings/codex_01a215ea-7132.md",
+   "findings_line": 18
+  },
+  "lag-first": {
+   "source": "claude",
+   "short_id": "bff72d2a",
+   "date": "2026-08-06",
+   "session_file": "work/orchard/sessions/claude_bff72d2a.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/orchard/findings/claude_bff72d2a.md",
+   "findings_line": 48
+  },
+  "lag-second": {
+   "source": "codex",
+   "short_id": "01a28565-86d1",
+   "date": "2026-09-09",
+   "session_file": "work/orchard/sessions/codex_01a28565-86d1.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/orchard/findings/codex_01a28565-86d1.md",
+   "findings_line": 56
+  },
+  "gbm7-first": {
+   "source": "claude",
+   "short_id": "89244ed8",
+   "date": "2026-09-24",
+   "session_file": "work/orchard/sessions/claude_89244ed8.md",
+   "session_lines": [
+    11,
+    53
+   ],
+   "session_line": 25,
+   "findings_file": "projects/orchard/findings/claude_89244ed8.md",
+   "findings_line": 9
+  },
+  "lag-current": {
+   "source": "codex",
+   "short_id": "01a28351-50d4",
+   "date": "2026-10-13",
+   "session_file": "work/orchard/sessions/codex_01a28351-50d4.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/orchard/findings/codex_01a28351-50d4.md",
+   "findings_line": 7
+  },
+  "gbm7-second": {
+   "source": "claude",
+   "short_id": "31af354a",
+   "date": "2026-10-28",
+   "session_file": "work/orchard/sessions/claude_31af354a.md",
+   "session_lines": [
+    11,
+    53
+   ],
+   "session_line": 22,
+   "findings_file": "projects/orchard/findings/claude_31af354a.md",
+   "findings_line": 11
+  },
+  "gbm7-open": {
+   "source": "claude",
+   "short_id": "31af354a",
+   "date": "2026-10-28",
+   "session_file": "work/orchard/sessions/claude_31af354a.md",
+   "session_lines": [
+    54,
+    57
+   ],
+   "session_line": 55,
+   "findings_file": "projects/orchard/findings/claude_31af354a.md",
+   "findings_line": 99
+  },
+  "lag-idea": {
+   "source": "codex",
+   "short_id": "01a25b8b-10ae",
+   "date": "2026-11-19",
+   "session_file": "work/orchard/sessions/codex_01a25b8b-10ae.md",
+   "session_lines": [
+    11,
+    53
+   ],
+   "session_line": 28,
+   "findings_file": "projects/orchard/findings/codex_01a25b8b-10ae.md",
+   "findings_line": 90
+  }
+ }
+}

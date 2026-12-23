@@ -1,0 +1,49 @@
+{
+ "digest": "5358a1f681413e130f9c7d57400e3e2b933a833858da3dd9f5f6e1728ef51aff",
+ "seed": 20261225,
+ "parts": {
+  "__init__.py": "192ce1397da93e95904dbdcc556ee25f96999db53b3ab54af1841d924c337c8e",
+  "__main__.py": "b064de821030ddc79155333b9abc644bfaddf4c4acc87a5b609d4ad81c3d5907",
+  "fixtures.py": "4642ea7209bb2702238800332c49d2f6aeae2335d3c07b4f05f92856feb04063",
+  "keys/dev.json": "3e77f124f73ba6bc777c3a3d76b273dfe4cdebf3827bb1bd11aaf01ff6fb5b21",
+  "keys/holdout.json": "6a3116d0f106e773af3250137ccb316a3c5cceed3eb84d6fcd84da331d2f84f4",
+  "mock_api.py": "6992132f70dd74c7e04e5c7c6726d077d515ad7b6d06f7c890926e70772fe507",
+  "PROTOCOL.md": "c66de5819e813f53d807a5c480c823472627c5f4a9db92ce4a7ccbb6f1f7164f",
+  "report.py": "158831669247931aed02fe030b480011b294bb9b3bc550efdf549f2b44ea2099",
+  "runner.py": "766926d854320f924894ac78154e39c3ee0f4bf62e59be303e4254e86335ab0b",
+  "sandbox.py": "5dc2f8a5326b0465eff6324726ee689ca0ce8a56b087982e05952dfe94b40a82",
+  "scoring.py": "32692c9dce3115a2ac5f082be5ea1e0534a82aceaaa82a691497e5fada8eaa80",
+  "test_findings_downstream.py": "9c73fbd5472d4c6292ce6e8606e617e7f5ae0293b116455a156ce7a113ea3338",
+  "tool_server.py": "025d3d0b3723756e04e0b3cfe30cf88a347b7d639b9bbb36c6038c97cf701685",
+  "worlds.py": "aa4e3bbda762bdde782833a93192bda4e09d216cc69aff20f0b1b498fc09d733",
+  "home/glacier": "22c164156231206b45d35a2136d1cc2d2e028901b13a2d9d3e9e711e7844e8e2",
+  "prompt/A/glacier": "0c7a544c74d111a3800260edb7b57a50613e2adc63015a3877e9dcb7bbbb2833",
+  "prompt/B/glacier": "0c7a544c74d111a3800260edb7b57a50613e2adc63015a3877e9dcb7bbbb2833",
+  "prompt/C/glacier": "dc912d0f041e403f6725c701b1ab04c1c7981d10a6525e0bea7621030eb68a6e",
+  "home/harbor": "92c3ff8a797e2477fc48a995616bdb39be20e2760546ed8b3fefb9d102b054a2",
+  "prompt/A/harbor": "364bf5fdaaf742101fb01d552a6dd924961f3d33ea48bae85d3b8ad9afc29d65",
+  "prompt/B/harbor": "364bf5fdaaf742101fb01d552a6dd924961f3d33ea48bae85d3b8ad9afc29d65",
+  "prompt/C/harbor": "b0e2f8ec3bee583b382bbdc54c94824d39114d085feb5843c89df9cfb82bb817",
+  "home/orchard": "2eec53f8f867e276c07b745f71cd34884f3841edbefe5ac362679b0edfc85dfd",
+  "prompt/A/orchard": "d603f2cfd420534e81b4b15545af77858490a6370fc8897e5133e4cccd617497",
+  "prompt/B/orchard": "d603f2cfd420534e81b4b15545af77858490a6370fc8897e5133e4cccd617497",
+  "prompt/C/orchard": "9b507b065bcd8cab6763d926197d0781b73669fdb8340400adb8ee905c77e4e6",
+  "engine/A": "23f84b7704fb4b5638beb9ff2d5de6070699510f9f11be73d55f7f388ec8c740",
+  "engine/B": "7e781618a4d7e79c15bf04a68f7107a192079f40a0c41c20f2ee07efdbb8e46b",
+  "engine/C": "7e781618a4d7e79c15bf04a68f7107a192079f40a0c41c20f2ee07efdbb8e46b"
+ },
+ "arms": {
+  "A": {
+   "engine": "a4ee8bd",
+   "pointer": "96bed78"
+  },
+  "B": {
+   "engine": "96bed78",
+   "pointer": "96bed78"
+  },
+  "C": {
+   "engine": "96bed78",
+   "pointer": "b021255"
+  }
+ }
+}

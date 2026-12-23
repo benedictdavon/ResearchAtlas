@@ -50,6 +50,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 | [Project memory implementation plan](project-memory-implementation-plan.md) | Reproduce the baseline, implement one change at a time and verify migration, rollback and task outcomes |
 | [Project memory implementation progress](project-memory-implementation-progress.md) | What was implemented per phase, commands, results and the next safe action (handover) |
 | [Project memory evaluation](project-memory-evaluation.md) | Offline four-arm comparison (A–D) on 12 synthetic scenarios, both hosts, held-out split, P7 assessment |
+| [findings-downstream-evaluation.md](findings-downstream-evaluation.md) | Exploratory pilot: does partial-word findings search (D60) change what an agent decides? 36 sessions on synthetic projects |
 | [Reliability checks](project-memory-reliability.md) | Reproduce the paired synthetic tests for compact reads and interrupted updates |
 | [Implementation review](memory-implementation-review.md) | Review the six project memory changes, development measurements and limitations |
 
