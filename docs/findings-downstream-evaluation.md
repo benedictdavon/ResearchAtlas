@@ -4,7 +4,8 @@ Does partial-word search in logged findings (D60) change what an agent decides, 
 
 **Answer.** On 11 invented memory tasks, agents with the new search gave a correct, supported answer on 10, against 8
 with the old one: 2 tasks better, none worse. That is not statistically significant (p = 0.5). They used 22% fewer
-tokens per task, although each search prints more. Extra search advice in the agent instructions changed no result.
+tokens per task, although each search prints more. Extra search advice in the agent instructions led to the same marks
+on every task.
 
 **Exploratory.** The projects are synthetic and most answers sit in findings files by design. The pilot is not
 representative of all ResearchAtlas use, of real projects or of other agents.
@@ -19,7 +20,7 @@ representative of all ResearchAtlas use, of real projects or of other agents.
 | Arm | Search | Agent instructions |
 |---|---|---|
 | A | Before PR #6: a finding must hold every word | README pointer |
-| B | PR #6: any word, rarest first | Same as A |
+| B | PR #6: at least one word, rare words rank higher, missing words are named | Same as A |
 | C | PR #6 | README pointer with the advice proposed in PR #7 |
 
 - **Tasks:** 12 held-out tasks in three invented projects, once per arm, 36 sessions. One is a control that needs no
@@ -76,7 +77,7 @@ count as correct but not supported.
 Why it was missed, the same way in every arm:
 
 1. All three searched for `orc-gbm-7 block test MAPE`. The note says "gbm-7" and has none of these four words, so
-   neither search could return it, not even the one that accepts any word.
+   neither search could return it, not even the one that needs only one word.
 2. All three then opened the right findings file, but only its first 30 lines. The note is on line 99 of that file, under
    the heading for open questions.
 
@@ -108,12 +109,14 @@ counts once, however large it is. It is the measure fixed in the protocol, and t
   and had six tasks changed.
 - **One session per task and arm**, one model, one day, three projects.
 - **Copies of the usual tools.** The sandbox provided its own Bash, Read, Grep and Glob.
+- **Codex and Claude Code sessions only.** The invented histories held no Copilot or Antigravity sessions.
 - **Findings only.** Real use also has knowledge pages that hold the answer; here they were left thin.
 
 ## Consequences
 
 - PR #6 stays. The pilot saw no harm.
-- PR #7 stays open. The advice made no visible difference.
+- PR #7 stays open. The marks were the same with and without its advice. One session per task can show a large effect at
+  most, so this is no evidence that the advice does nothing.
 - The preset rule allowed proposing more tasks. None are planned.
 
 ## Reproduce

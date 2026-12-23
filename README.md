@@ -12,9 +12,9 @@ knowledge base that new agent sessions read before guessing where your data is.
 
 Long-running research leaves its context scattered across hundreds of agent transcripts: which dataset lives where,
 which experiment produced which result, why a decision was made. A fresh session knows none of it, so it searches
-the disk, guesses paths or asks you. In a benchmark on a real research project, a one-line pointer to the atlas
-**halved token use, cut wall time by more than half and raised the pass rate** for both Claude Code and Codex
-([results](#does-it-help)).
+the disk, guesses paths or asks you. In a benchmark on one real research project (November 2026, 9 questions), a
+one-line pointer to the atlas **halved token use, cut wall time by more than half and raised the pass rate** for both
+Claude Code and Codex ([results and limits](#does-it-help)).
 
 ## Contents
 
@@ -76,10 +76,13 @@ See [examples/demo](examples/demo/) for the generated knowledge base and a walkt
 flowchart LR
     T["Agent transcripts<br/>Codex · Claude Code · Copilot"] -->|extract| S["Condensed sessions<br/>+ path hits"]
     S -->|paths| P[("paths.jsonl<br/>verified on disk")]
-    S --> A{{"Coding agent<br/>(synthesis)"}}
+    S --> L{{"Coding agent<br/>(logging)"}}
+    L --> F["findings/*.md<br/>one cited record per session"]
+    F --> A{{"Coding agent<br/>(synthesis)"}}
     P --> A
     A --> K["knowledge/*.md<br/>cited, curated"]
     K -->|find| N["New agent sessions"]
+    F -->|find| N
     T -.->|"refresh: new sessions,<br/>broken and new paths"| A
 ```
 
@@ -88,15 +91,23 @@ flowchart LR
    transcripts are reused.
 2. **`paths`** aggregates those paths and checks each one on disk, with per-path timeouts so a hung network mount
    can't stall the run.
-3. **Synthesis.** A coding agent writes `knowledge/` (datasets, experiments, decisions) from the condensed sessions
-   and verified paths, following the rules in [docs/knowledge-format.md](docs/knowledge-format.md). Every claim must
-   cite its source.
+3. **Logging and synthesis.** A coding agent first logs each session once in its own file in `findings/`: decisions with
+   reasons, results, failures and settings, each with the transcript line it came from (D59). From these and the verified
+   paths it writes the short `knowledge/` files (datasets, experiments, decisions), following
+   [docs/knowledge-format.md](docs/knowledge-format.md). Every claim must cite its source.
 4. **`refresh`** reports what changed since the last review: new or changed sessions, cited paths that broke, and
    frequently used new paths. An agent applies the report, then **`mark-reviewed`** records the covered sessions in
    a review ledger.
-5. **`find`** gives agents one search over knowledge sections, verified paths and condensed sessions.
+5. **`find`** gives agents one search over knowledge sections, logged findings, verified paths and condensed sessions.
+   A *finding* is listed when it holds at least one search word, not counting filler words such as "the". Rare words rank
+   it higher, and the words it lacks are named (D60). The other three groups still need every word. Matching is by
+   spelling, not by meaning: a finding that uses other words is not found.
 6. Optional **working memory** for work that moves between agents, models or providers: a coordinator-owned
    `CURRENT_STATE.md` and one handover per task, checked by **`state`** ([docs/working-memory.md](docs/working-memory.md)).
+
+**Sources.** Codex, Claude Code and GitHub Copilot sessions, and Google Antigravity with limits (D56): `extract`, `paths`,
+`find`, `read`, `refresh` and reviews cover it, but `retrieve`, `instructions`, `observations` and `tool-result` do not
+read it. None of the evaluations below included Antigravity sessions.
 
 The deterministic steps use no LLM, and everything is plain Markdown and JSONL: no database, no service, no
 dependencies.
@@ -113,7 +124,7 @@ dependencies.
   stale, so those get reviewed first.
 - **Replay is not new evidence.** History that T3 Code carries into a new provider thread is separated from the
   user's new message, so a correction survives and repeated history is not indexed again (D35).
-- **Every choice is documented.** 37 numbered [design decisions](docs/design-decisions.md) record the alternatives
+- **Every choice is documented.** 60 numbered [design decisions](docs/design-decisions.md) record the alternatives
   and the reasons, and the code cites them.
 
 ## Installation and usage
@@ -126,7 +137,7 @@ researchatlas init                        # writes ~/.researchatlas/config.toml 
 $EDITOR ~/.researchatlas/config.toml      # transcript locations, project roots, data mounts
 researchatlas extract                     # condense + index matching sessions into work/
 researchatlas paths                       # verify harvested paths → work/<project>/paths.jsonl
-researchatlas find "dataset" "train"      # search (all words in one section / path / message)
+researchatlas find "dataset" "train"      # search (findings match any word, the rest all words)
 researchatlas state                       # optional working memory: current state and task handovers
 ```
 
@@ -206,9 +217,29 @@ and Claude Haiku 5.5 still passed 25 or 26 of 27; without it, pass rates fell to
 Haiku 5.5 at low effort with the atlas matched Claude Opus 5.5 at high effort (26/27) at an eighth of the cost per
 pass. gpt-6-luna needed more effort: 18/27 with the atlas at low, 26/27 at max.
 
-These numbers are from one project with 9 questions, so treat them as indicative. The three runs cost $120.20 in
+These numbers are from one project with 9 questions, so treat them as indicative. The runs date from November 2026 and
+measured the pointer to the knowledge files, before findings files and their search existed. They cost $120.20 in
 billed API spend; the [report](docs/benchmark.md) has the questions, isolation, grading, per-question results and
-limitations.
+limitations. The questions concern private research data, so this benchmark cannot be rerun from the repository.
+
+### Does the newer findings search help?
+
+Two small tests, December 2026:
+
+- **Reading test** (24 private questions, one run each, the *old* findings search): adding findings files did not make
+  answers better. Claude Haiku 5.5 scored 16.5 of 24 with and without them, Claude Sonnet 5.5 21 against 20 (D60).
+- **Pilot of the new search** ([report](docs/findings-downstream-evaluation.md)): 11 invented memory tasks in three
+  synthetic projects, once per arm, Claude Haiku 5.5. **Exploratory**, not representative of real use.
+
+| | Old search | New search (D60) |
+|---|---|---|
+| Correct and supported | 8/11 | 10/11 |
+| Tokens per task | 1 | 0.78 (0.61–0.98) |
+
+The new search did better on 2 tasks and worse on none, which is **not statistically significant** (p = 0.5). The token
+ratio is the geometric mean over tasks. A third arm added search advice to the agent instructions, a proposal that is
+still open. It got the same marks, but one session per task cannot show a small effect. Every answer is published, and
+`python -m evaluation.findings_downstream.results.verify` scores them again without a model.
 
 ## Scope
 
@@ -225,11 +256,13 @@ project shapes. [Background and scope](docs/background.md) says what it assumes 
 | [Getting started](docs/getting-started.md) | Install, configure, build the first knowledge base, connect your agents |
 | [Refresh guide](docs/refresh-guide.md) | Keeping a knowledge base current as new sessions arrive |
 | [CLI](docs/cli.md) · [Configuration](docs/configuration.md) · [Knowledge format](docs/knowledge-format.md) | Reference for commands, `config.toml` and the knowledge files |
-| [Transcript formats](docs/transcript-formats.md) | How Codex, Claude Code and Copilot store sessions, and how each is parsed |
+| [Transcript formats](docs/transcript-formats.md) | How Codex, Claude Code, Copilot and Antigravity store sessions, and how each is parsed |
 | [Background and scope](docs/background.md) | Why it exists, what it assumes, what hasn't been tested |
 | [Working memory](docs/working-memory.md) | Current state and task handovers for multi-agent and cross-provider work |
-| [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Roadmap](docs/roadmap.md) | Internals, D1–D37 with alternatives and reasons, deferred features |
-| [Benchmark](docs/benchmark.md) | The full evaluation: setup, results, cost, limitations |
+| [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Roadmap](docs/roadmap.md) | Internals, D1–D60 with alternatives and reasons, deferred features |
+| [Benchmark](docs/benchmark.md) | The November 2026 benchmark: setup, results, cost, limitations |
+| [Findings search pilot](docs/findings-downstream-evaluation.md) | Exploratory pilot of the newer search, with every session |
+| [Case study](docs/case-study.md) | How a better search score was tested against what agents decide |
 | [Project memory evaluation](docs/project-memory-evaluation.md) | Offline four-arm comparison of the working-memory, current-lookup and ingestion changes |
 | [Agent prompts](docs/prompts/) | Building the first knowledge base and applying refresh reports |
 
@@ -237,7 +270,7 @@ project shapes. [Background and scope](docs/background.md) says what it assumes 
 
 ```bash
 pip install -e . ruff==0.17.4
-python -m unittest discover -s tests      # ~360 tests on synthetic transcripts, a few seconds
+python -m unittest discover -s tests      # ~570 tests on synthetic transcripts
 ruff check . && ruff format --check .
 ```
 
@@ -246,10 +279,11 @@ guidelines and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 | Path | What |
 |---|---|
-| `atlaslib/` | CLI and library: `sources/` (Codex, Claude Code, Copilot parsers, T3 handoffs), `extract`, `paths`, `path_text`, `refresh`, `review`, `find`, `state` |
+| `atlaslib/` | CLI and library: `sources/` (Codex, Claude Code, Copilot and Antigravity parsers, T3 handoffs), `extract`, `paths`, `path_text`, `refresh`, `review`, `find`, `state` |
 | `tools/copilot_sync.py` | Client-side Copilot chat uploader |
 | `examples/demo/` | End-to-end demo on a fictional project |
 | `tests/` | Unit tests and a demo smoke test, synthetic data only |
+| `evaluation/` | Evaluation harnesses, protocols and published results; not part of the installed package |
 | `docs/` | Guides, references, design, benchmark and agent prompts ([index](docs/README.md)) |
 
 ## License
