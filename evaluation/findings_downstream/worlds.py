@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 
 ORDER = ("DECISIONS", "USER", "RESULTS", "FAILED", "SETTINGS", "CHANGES", "DATA", "STATE", "OPEN")
-FILLER_PER_SESSION = 27
+FILLER_PER_SESSION = 80  # session-findings.md expects 40-120 findings from a long session
 
 
 def filler(spec, rng):

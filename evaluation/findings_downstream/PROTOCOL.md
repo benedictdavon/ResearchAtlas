@@ -29,6 +29,15 @@ held-out tasks need project history. H12 needs none and is reported separately, 
 Development runs may change the harness, prompts and tasks. Held-out tasks are not run, or searched with any arm's code,
 before the freeze. The user reviews every held-out key first.
 
+**Development log (2026-12-23, 12 sessions, arms still sealed).** Changed before the freeze, for all arms alike:
+- D1's correction did not say that it covers the reef recordings; now it does. H01 had the same flaw (user's review).
+- The scorer read the clock time in a citation as a line number.
+- An old value listed beside the right one and labelled as past was a sure failure; now a person decides. The
+  instructions now say that background belongs in the text, not in the claims.
+- The 9 development memory answers were near the ceiling, so all four projects grew from 27 to 80 routine findings per
+  session, the size that the logging prompt expects. Questions, keys and key facts of the held-out tasks did not change
+  for this. No session has been run on the larger projects.
+
 ## Sessions
 
 - `claude-haiku-5-5`, effort `medium`, Claude Code 2.1.332 (recorded per session). No other model.

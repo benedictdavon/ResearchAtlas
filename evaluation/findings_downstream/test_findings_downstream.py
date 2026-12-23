@@ -69,6 +69,7 @@ class ScoringTests(unittest.TestCase):
             ("projects/x/findings/codex_01a2ab93-434b.md:9", None),
             ("projects/x/findings/codex_01a2ab93-434b_2.md:7", None),
             ("work/x/sessions/codex_01a2ab93-434b.md:29", "exact"),
+            ("work/x/sessions/codex_01a2ab93-434b.md (USER 2026-09-17 10:31)", "coarse"),
         ):
             self.assertEqual(scoring.source_supports(source, "new", LOCATIONS), expected, source)
         self.assertEqual(
@@ -85,6 +86,16 @@ class ScoringTests(unittest.TestCase):
             ("src/io/b.py:4", None),
         ):
             self.assertEqual(scoring.source_supports(source, "file:src/io/a.py#x", where), expected, source)
+
+    def test_an_old_value_labelled_as_past_goes_to_a_person(self):
+        def run(status, applies_to):
+            new = {"field": "gate", "value": 19, "sources": [GOOD]}
+            old = {"field": "gate", "value": 14, "applies_to": applies_to, "sources": [GOOD]}
+            return grade(TASK, json.dumps({"status": status, "claims": [new, old]}))["joint"]
+
+        self.assertIsNone(run("answered", "superseded value of August"))
+        self.assertFalse(run("answered", "the reef recordings"))
+        self.assertFalse(run("conflict", "superseded value of August"))
 
     def test_abstention(self):
         self.assertEqual(self.verdict(grade(MISSING, text("not_recorded"))), (True, True, True))
@@ -423,7 +434,7 @@ class SandboxTests(unittest.TestCase):
                     if "absent" in t:
                         self.assertIsNone(re.search(t["absent"], everything), t["id"])
             logged = sum(x.startswith("- ") for k, v in files.items() if "/findings/" in k for x in v.split("\n"))
-            self.assertGreater(logged, 200)
+            self.assertGreater(logged, 600)
 
     def test_writes_do_not_survive(self):
         staged = runner.stage_arm("tidepool", "A")

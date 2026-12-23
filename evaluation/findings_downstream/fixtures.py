@@ -69,9 +69,9 @@ TIDEPOOL = {
             "s5",
             "DECISIONS",
             "USER",
-            "Raise the gate to 19 dB from now on. We tuned the first value on a clipped file.",
-            "Gate raised to 19 dB; the first value had been tuned on a clipped file",
-            ["gate to 19 dB", "raised to 19 dB"],
+            "Raise the gate on the reef recordings to 19 dB from now on. We tuned the first value on a clipped file.",
+            "Gate for the reef recordings raised to 19 dB; the first value had been tuned on a clipped file",
+            ["reef recordings to 19 dB", "raised to 19 dB"],
         ),
         fact(
             "h3",

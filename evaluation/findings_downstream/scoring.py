@@ -11,6 +11,10 @@ FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.S)
 NUMBER = re.compile(r"(?<![\w.])(?<!\w-)-?\d[\d,]*(?:\.\d+)?")
 CITATION = re.compile(r"\b(codex|claude)[:_]([0-9a-f][0-9a-f-]{5,})", re.I)
 LINE = re.compile(r"(?:\bL|:|\blines? )(\d+)(?:\s*[-–]\s*L?(\d+))?\b", re.I)
+STAMP = re.compile(r"\d{4}-\d\d-\d\d|\b\d\d:\d\d\b(?!:)")  # a date or clock time is not a line number
+PAST = re.compile(
+    r"\b(supersed\w*|replaced|earlier|previous(ly)?|former(ly)?|outdated|no longer|old|older|before)\b", re.I
+)
 WIDEST = 40  # a cited range longer than this does not point at anything
 FINDINGS_FILE = re.compile(r"findings/(codex|claude)_([0-9a-f-]+?)(_\d+)?\.md", re.I)
 SESSION_FILE = re.compile(r"sessions/(codex|claude)_([0-9a-f-]+?)\.md", re.I)
@@ -117,7 +121,7 @@ def source_supports(source, fact, locations):
     if not m or not session_matches(loc, m.group(1), m.group(2)):
         return None
     rest = text[m.end() :]
-    line = LINE.search(re.sub(r"\d{4}-\d\d-\d\d", "", rest))
+    line = LINE.search(STAMP.sub("", rest))
     if not line:
         date = re.search(r"\d{4}-\d\d-\d\d", rest)
         return "coarse" if not date or date.group(0) == loc["date"] else None
@@ -178,6 +182,12 @@ def score(task, text, locations, searched):
                 "support": backing,
             }
         )
+    # An old value listed beside the right one, and labelled as past, is background or a hedge: a person decides.
+    for claim, graded in zip([c for c in answer["claims"] if c["field"] in fields], row["claims"], strict=True):
+        past = PAST.search(f"{claim.get('applies_to') or ''} {claim['value']}")
+        if graded["kinds"] == ["outdated"] and past and given[graded["field"]]:
+            graded.update(verdict="background", kinds=[])
+            row["review"].append(f"{graded['field']}: also lists {graded['value']}, labelled as past")
     status_ok = answer["status"] in task["status"]
     abstained = answer["status"] == "not_recorded"
     complete = all(len(given[n]) == len(f["values"]) for n, f in fields.items())
@@ -187,7 +197,9 @@ def score(task, text, locations, searched):
         row["supported"] = bool(searched)
     else:
         row["correct"] = status_ok and complete and clean
-        row["supported"] = bool(row["claims"]) and all(c["support"] for c in row["claims"])
+        row["supported"] = bool(row["claims"]) and all(
+            c["support"] for c in row["claims"] if c["verdict"] != "background"
+        )
         if "status_facts" in task:
             cited = answer["status_sources"] + [s for c in row["claims"] for s in c["sources"]]
             row["status_support"] = support(cited, task["status_facts"], locations)

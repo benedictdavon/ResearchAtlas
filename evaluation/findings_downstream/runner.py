@@ -66,8 +66,8 @@ one fenced json block:
 - status: "answered"; "not_recorded" when neither the project nor its history holds the answer (then claims is empty); \
 "conflict" when the records disagree and nothing settles it; "needs_clarification" when the question has several \
 meanings and you cannot answer without knowing which.
-- claims: one entry per field. If a field has more than one valid value, give one entry per value and say in \
-applies_to what each belongs to.
+- claims: only what you give as the answer; background goes in the text. One entry per field. \
+If a field has more than one valid value, give one entry per value and say in applies_to what each belongs to.
 - sources: where each value is stated: the citation printed with it, or the file path and line.
 - status_sources: only for "conflict": where the records leave it open."""
 
