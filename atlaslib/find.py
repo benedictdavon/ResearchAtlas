@@ -5,6 +5,7 @@ different lines of one entry; the heading path counts as part of the section. Se
 message and summarised per file. Results are ranked; --limit counts sections / paths / session files.
 
 The default match rule is all words as substrings of one section or message, with one line shown per session.
+Logged findings (D59) are the exception: any word can match, rare words count more, and the rest are named (D60).
 `--per-session N` shows up to N matching messages per session. `--ranked` (experimental, D30) drops the
 all-words rule for knowledge and sessions: sections and messages are scored with BM25 over word tokens, and any
 section or message sharing a non-stopword token with the query can match. Paths keep the all-words rule. Because
@@ -106,10 +107,24 @@ def findings_dir(cfg):
     return Path(cfg["project"]["knowledge_dir"]).parent / "findings"
 
 
+def stem(word):
+    """The word without a common English ending, so `deliverables` finds `deliverable`; matching is by substring."""
+    for end in ("ing", "ied", "ies", "ed", "es", "s"):
+        if word.endswith(end) and len(word) - len(end) >= 4:
+            return word[: -len(end)]
+    return word
+
+
+TITLE_CREDIT = 0.3  # for a word that only the session title has
+
+
 def find_findings(folder, words, home):
-    """Logged findings that contain every word, counting the session title: (rank key, file label, line, heading,
-    text), most matching words first, then newest."""
-    hits = []
+    """Logged findings that contain any of the words, best first: (rank key, file label, line, heading, text, words it
+    lacks). A finding is one or two sentences, so asking for every word hides most answers (D60). Each word counts by
+    how rare it is among the findings; ties go to the newest. A word in the session title is not lacking."""
+    words = list(dict.fromkeys(words))
+    stems = {w: stem(w) for w in words if w not in STOPWORDS} or {w: w for w in words}
+    rows = []
     for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         title = heading = ""
         for n, line in enumerate(md.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
@@ -119,11 +134,18 @@ def find_findings(folder, words, home):
                 heading = line[3:].strip()
             elif line.startswith("- ") and heading:
                 low = line.lower()
-                own = sum(w in low for w in words)
-                if own and all(w in low or w in title for w in words):
-                    date = max(re.findall(r"\d{4}-\d\d-\d\d", line), default="")
-                    key = (-own, [-ord(c) for c in date], md.name, n)
-                    hits.append((key, os.path.relpath(md, home), n, heading, line))
+                rows.append((md, n, heading, line, title, {w for w, s in stems.items() if s in low}))
+    df = Counter(w for row in rows for w in row[-1])
+    idf = {w: math.log1p((len(rows) - df[w] + 0.5) / (df[w] + 0.5)) for w in stems}
+    hits = []
+    for md, n, heading, line, title, own in rows:
+        if own:
+            in_title = {w for w, s in stems.items() if w not in own and s in title}
+            score = sum(idf[w] for w in stems if w in own) + TITLE_CREDIT * sum(idf[w] for w in stems if w in in_title)
+            date = max(re.findall(r"\d{4}-\d\d-\d\d", line), default="")
+            key = (-round(score, 6), [-ord(c) for c in date], md.name, n)
+            lacks = [w for w in stems if w not in own | in_title]
+            hits.append((key, os.path.relpath(md, home), n, heading, line, lacks))
     hits.sort(key=lambda h: h[0])
     return hits
 
@@ -394,12 +416,14 @@ def cmd_find(cfg, args):
             wp["sessions_dir"], words, cfg["home"], ranked=ranked, per_session=per_session, stats=stats
         )
     logged = find_findings(findings_dir(cfg), words, cfg["home"])
-    if not (know or paths or sess or logged):
+    complete = sum(not lacks for *_, lacks in logged)
+    if not (know or paths or sess or complete):
         print(
-            f"No match for '{' '.join(args.term)}' in the atlas. "
+            f"No match for {'all of ' if logged else ''}'{' '.join(args.term)}' in the atlas. "
             "Don't guess a path; ask the user or search the filesystem."
         )
-        return 0
+        if not logged:
+            return 0
     shown_words = query_tokens(words) if ranked else words
     lacks = coverage_report(stats, query_tokens(words), paths_file, bool(paths)) if ranked else no_label
     if know:
@@ -421,9 +445,14 @@ def cmd_find(cfg, args):
                 print(f"      :{n}  {snippet(text, shown_words)}")
         more(len(know), args.limit)
     if logged:
-        print(f"== findings: {len(logged)} logged findings (from past sessions; check files before relying on them)")
-        for _, rel, n, heading, text in logged[: args.limit]:
-            print(f"  {rel}:{n}  [{heading}]  {snippet(text[2:], shown_words)}")
+        # The whole finding is printed: a cut one means opening the file for the rest.
+        print(
+            f"== findings: {complete} with every word, {len(logged) - complete} with some (from past sessions, best "
+            "first; check files before relying on them)"
+        )
+        for _, rel, n, heading, text, missing in logged[: args.limit]:
+            label = f"  [lacks: {', '.join(missing)}]" if missing else ""
+            print(f"  {rel}:{n}  [{heading}]  {text[2:].strip()}{label}")
         more(len(logged), args.limit)
     if paths:
         print(f"== paths.jsonl: {len(paths)} matching paths (existing first, most sessions first)")
