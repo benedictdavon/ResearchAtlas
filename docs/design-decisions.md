@@ -823,7 +823,7 @@ evaluated later against this source-linked lookup. No model call, raw path argum
 - **Decision:** findings of a session under `exclude_ids` or `exclude_cwd`, or of its subagents and forks, are never
   searched. This covers later parts (`_2`) and single lines that cite such a session. The rules are read from the
   configuration at every search, so a new rule works before the next `extract`; until then stored paths are not
-  searched, and `read` refuses the session.
+  searched, `read` refuses the session, and `paths` asks for `extract` first.
 - **Record:** the index forgets the folder and parent of a session that leaves it. `extract` therefore keeps
   `departed.jsonl` in the work folder: source, ids, folder and parent of every session that is excluded or no longer
   indexed, and no text. A rule added after the transcript was deleted still applies.
@@ -833,6 +833,9 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   is held back, with a note, until `extract` has run.
 - **Nothing is deleted.** `refresh` lists findings files and lines, and knowledge lines, that come from or cite an excluded
   session. Knowledge pages are curated, so `find` still shows them.
+- **Not a deletion:** the kept files stay readable for anything that opens `findings/` without the CLI, and agents do that
+  with `grep` and `cat`. To remove the content, delete what `refresh` lists.
+- **Checked** by a black-box sweep over every command that prints session data (`tests/test_exclusion_sweep.py`).
 - **Limit:** a session that left the index before the first `extract` of this version has no recorded folder. An id rule
   applies to it; a folder rule cannot.
 - **Why (path checks):** `check-claims` wrote `✓exists` without a date, `find` printed it as it was, and `refresh` checked only

@@ -19,7 +19,7 @@ rc=0
       :7  # not a heading: validation split notes
   knowledge/decisions.md:8  Seed policy
       :9  - **Current:** seed 937 for every validation run. [file:config/eval.toml]
-== paths.jsonl: 1 matching paths (existing first, most sessions first)
+== paths.jsonl: 1 matching paths (existing at the last check first, then most sessions)
   /mnt/data/demo_project/splits/validation_b.json  status=exists checked=never n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   codex:01a1619b-8270 — Validation split check  [3 msg]
@@ -68,7 +68,7 @@ rc=0
       :4  Superseded: use split A for benchmark validation.
   knowledge/datasets.md:3  Field recordings
       :7  # not a heading: validation split notes
-== paths.jsonl: 1 matching paths (existing first, most sessions first)
+== paths.jsonl: 1 matching paths (existing at the last check first, then most sessions)
   /mnt/data/demo_project/splits/validation_b.json  status=exists checked=never n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   codex:01a1619b-8270 — Validation split check  [3 msg]
@@ -84,7 +84,7 @@ rc=0
       :3  Current: use split B since 2026-12-11.
       :4  Superseded: use split A for benchmark validation.
   (1 more; raise --limit)
-== paths.jsonl: 1 matching paths (existing first, most sessions first)
+== paths.jsonl: 1 matching paths (existing at the last check first, then most sessions)
   /mnt/data/demo_project/splits/validation_b.json  status=exists checked=never n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   codex:01a1619b-8270 — Validation split check  [4 msg]

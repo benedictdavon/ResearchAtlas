@@ -485,7 +485,7 @@ def cmd_find(cfg, args):
             print(f"  {rel}:{n}  [{heading}]  {shown}{source_label(sources, Path(rel).name, text)}{label}")
         more(len(logged), args.limit)
     if paths:
-        print(f"== paths.jsonl: {len(paths)} matching paths (existing first, most sessions first)")
+        print(f"== paths.jsonl: {len(paths)} matching paths (existing at the last check first, then most sessions)")
         for r in paths[: args.limit]:
             checked = r.get("checked_at") or "never"  # the status is what that check found, not what is there now
             print(f"  {r.get('path')}  status={r.get('status')} checked={checked} n_sessions={r.get('n_sessions')}")

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from atlaslib import path_text
 from atlaslib.core import _KIND_BY_EXT, read_jsonl, work_paths, write_jsonl
+from atlaslib.provenance import Sources
 
 PATH_MOUNT_TIMEOUT_LIMIT = 3  # timeouts under one top-level mount before the rest of it is skipped
 VERIFY_FIELDS = ("status", "is_dir", "size", "mtime", "is_symlink", "checked_at", "error")
@@ -339,6 +340,9 @@ def _print_paths_summary(rows, n_sessions, verify_s):
 def cmd_paths(cfg, args):
     wp = work_paths(cfg)
     roots = cfg["paths"]["roots"]
+    if Sources(cfg).newly_excluded:
+        print("INCOMPLETE path evidence: the exclusion rules changed; run extract before paths", file=sys.stderr)
+        return 1
     sessions = _load_pathhits(wp["pathhits_dir"])
     if wp["sessions_index"].is_file():
         indexed = list(read_jsonl(wp["sessions_index"]))

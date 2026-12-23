@@ -190,7 +190,7 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
    answer (D60). Findings of excluded sessions are never searched. Each path shows its last
    check, `[last checked <time>: existed | missing | unreachable]`, or `[unchecked]`: look again before using it.
    `[source stale]` and `[source no longer indexed]` say that the session cannot be opened as it was (D61).
-3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions. `checked=` is when the status was found.
+3. **Paths:** `paths.jsonl`, paths that existed at the last check first, then by number of sessions. `checked=` is when the status was found.
 4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.
 
