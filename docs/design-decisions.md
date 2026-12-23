@@ -845,7 +845,9 @@ evaluated later against this source-linked lookup. No model call, raw path argum
     or parent. A rule for its own id applies; a folder rule, or a rule for its parent, does not. Its findings are
     shown as `source no longer indexed`.
 - **Never covered:** the provider's own transcripts, saved `refresh` reports, Git history, backups and other tools.
-- **Checked** by a black-box sweep over the commands that print session data. It covers Codex and Claude sessions.
+- **Checked** by a black-box sweep over the commands that print session data (`tests/test_exclusion_sweep.py`), with
+  synthetic Codex, Claude, Copilot (chat, agent and transcript) and Antigravity sessions, and by opening atlases made with
+  the real code of 0.2.0 and of the commit before this change (`tests/test_upgrade.py`).
 - **Why (path checks):** `check-claims` wrote `✓exists` without a date, `find` printed it as it was, and `refresh` checked only
   the paths of the knowledge files. A file deleted months later still read as existing.
 - **Decision:** a stored check is history. `check-claims` writes `✓existed`, `✗missing` or `?unreachable` with the time

@@ -1,6 +1,6 @@
 """Black-box sweep: marker words planted in excluded sessions must not come out of any command (D61).
 
-Only the command line is used, on synthetic Codex and Claude sessions: a root session, its subagents and fork, a later
+Only the command line is used, on synthetic sessions of every provider: a root session, its subagents and fork, a later
 part, a session whose transcript is gone, a kept finding that cites an excluded session, and tool calls. Independent of
 the implementation: it knows nothing about how a command decides. Set SWEEP_ENGINE to run it against another checkout.
 """
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -18,12 +19,22 @@ from pathlib import Path
 ENGINE = os.environ.get("SWEEP_ENGINE") or str(Path(__file__).resolve().parent.parent)
 ROOT, SUB, FORK, ORPHAN, KEEP = (f"01a{n}619b-827{n}-7000-8000-00000000000{n}" for n in range(1, 6))
 CLAUDE, AGENT = "1a2b3c4d-1111-4222-8333-444455556666", "ab12cd34ef567890"
+CHAT, COPILOT_AGENT, TRANSCRIPT = (f"c{n}c{n}c{n}c{n}-1111-4222-8333-444455556666" for n in range(1, 4))
+GRAVITY, GRAVITY_SUB = (f"d{n}d{n}d{n}d{n}-1111-4222-8333-444455556666" for n in range(1, 3))
 WORD = "amberfact"  # in every session and finding, so that one search would return them all
 STAMP = "2026-10-10T10:00:00.000Z"
 MARKERS = {
     **{"root": "zqroot", "part2": "zqpart", "subagent": "zqsub", "fork": "zqfork", "orphan": "zqorphan"},
     **{"claude": "zqclaude", "claude_subagent": "zqagent", "copied": "zqcopied", "path": "zqpath", "tool": "zqtool"},
+    **{"copilot_chat": "zqchat", "copilot_agent": "zqcopagent", "copilot_transcript": "zqtranscript"},
+    **{"antigravity": "zqgravity", "antigravity_subagent": "zqgravsub"},
 }
+OTHERS = {  # provider sessions besides Codex and Claude: marker -> (source, id)
+    **{"copilot_chat": ("copilot", CHAT), "copilot_agent": ("copilot", COPILOT_AGENT)},
+    **{"copilot_transcript": ("copilot", TRANSCRIPT), "antigravity": ("antigravity", GRAVITY)},
+    "antigravity_subagent": ("antigravity", GRAVITY_SUB),
+}
+EVERY_RULE = [ROOT[:13], ORPHAN[:13], CHAT, *(sid[:8] for sid in (CLAUDE, COPILOT_AGENT, TRANSCRIPT, GRAVITY))]
 
 
 class Lab:
@@ -45,10 +56,13 @@ class Lab:
         self.codex(KEEP, f"{say} keeper", cwd=self.project)
         self.claude(CLAUDE, f"{say} {m['claude']}")
         self.claude(CLAUDE, m["claude_subagent"], agent=AGENT)
+        self.copilot(say)
+        self.antigravity(say)
         for source, sid, part, marker in (
             *(("codex", ROOT, "", "root"), ("codex", ROOT, "_2", "part2"), ("codex", SUB, "", "subagent")),
             *(("codex", FORK, "", "fork"), ("codex", ORPHAN, "", "orphan"), ("claude", CLAUDE, "", "claude")),
             ("claude", AGENT, "", "claude_subagent"),
+            *((source, sid, "", marker) for marker, (source, sid) in OTHERS.items()),
         ):
             self.finding(source, sid, m[marker], part)
         self.finding("codex", KEEP, "keeper")
@@ -63,6 +77,11 @@ class Lab:
         text = f"""[sources]
 codex_sessions = {q(str(self.home / "codex"))}
 claude_projects = {q(str(self.home / "claude"))}
+antigravity_data = {q([str(self.home / "gravity/*")])}
+[sources.copilot]
+chat_dirs = [{{ path = {q(str(self.home / "copilot/chat"))}, cwd = {q(str(self.cwd))} }}]
+agent_state = {q(str(self.home / "copilot/state"))}
+vscode_storage = {q(str(self.home / "copilot/vscode"))}
 [project]
 name = "lab"
 work_dir = "work"
@@ -114,6 +133,40 @@ new_path_min_sessions = 1
         name = f"{sid}/subagents/agent-{agent}.jsonl" if agent else f"{sid}.jsonl"
         self.write(self.home / "claude/-lab" / name, [row])
 
+    def copilot(self, say):
+        """The three kinds of Copilot session that extract reads: a chat log, an agent session and a transcript."""
+
+        def events(marker):
+            start = {"producer": "copilot-agent", "copilotVersion": "1.0.1", "context": {"cwd": str(self.cwd)}}
+            for n, (kind, data) in enumerate(
+                (("session.start", start), ("user.message", {"content": f"{WORD} {say} {MARKERS[marker]}"}))
+            ):
+                yield {"type": kind, "data": data, "id": f"e{n}", "timestamp": STAMP, "parentId": None}
+
+        request = {"requestId": "r1", "timestamp": 1791626400000, "response": [], "result": {}}
+        request |= {"message": {"text": f"{WORD} {say} {MARKERS['copilot_chat']}"}, "variableData": {"variables": []}}
+        chat = {"version": 3, "creationDate": 1791626400000, "sessionId": CHAT, "requests": [request]}
+        folder = self.home / "copilot"
+        self.write(folder / "chat" / f"{CHAT}.jsonl", [{"kind": 0, "v": chat}])
+        self.write(folder / "state" / COPILOT_AGENT / "events.jsonl", events("copilot_agent"))
+        store = folder / "vscode/0123456789abcdef0123456789abcdef/GitHub.copilot-chat/transcripts"
+        self.write(store / f"{TRANSCRIPT}.jsonl", events("copilot_transcript"))
+
+    def antigravity(self, say):
+        root, rows = self.home / "gravity/cli", []
+        for sid, marker, parent in ((GRAVITY, "antigravity", ""), (GRAVITY_SUB, "antigravity_subagent", GRAVITY)):
+            text = f"<USER_REQUEST>\n{WORD} {say} {MARKERS[marker]}\n</USER_REQUEST>"
+            step = {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE"}
+            log = root / "brain" / sid / ".system_generated/logs/transcript_full.jsonl"
+            self.write(log, [{**step, "created_at": "2026-10-10T10:00:00Z", "content": text}])
+            rows.append((sid, "", json.dumps([self.cwd.as_uri()]), parent))
+        con = sqlite3.connect(root / "conversation_summaries.db")
+        columns = "conversation_id TEXT, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT"
+        con.execute(f"CREATE TABLE conversation_summaries ({columns})")
+        con.executemany("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)", rows)
+        con.commit()
+        con.close()
+
     def finding(self, source, sid, marker, part="", cites=None):
         short = sid[:13] if source == "codex" else sid[:8]
         cite = f"[{source}:{cites[:13] if cites else short} 2026-10-10 L8]"
@@ -123,10 +176,10 @@ new_path_min_sessions = 1
         path.write_text(f"{head}- The {WORD} is {marker} | {cite}\n", encoding="utf-8")
         return path
 
-    def run(self, *argv):
+    def run(self, *argv, engine=None):
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
         argv = [sys.executable, "-B", "-m", "atlaslib", "--config", str(self.home / "config.toml"), *argv]
-        proc = subprocess.run(argv, cwd=ENGINE, env=env, capture_output=True, timeout=120)
+        proc = subprocess.run(argv, cwd=engine or ENGINE, env=env, capture_output=True, timeout=120)
         return (proc.stdout + proc.stderr).decode("utf-8", "replace")
 
     def queries(self):
@@ -137,6 +190,8 @@ new_path_min_sessions = 1
         yield from (("find", "--limit", "50", sid[:13]) for sid in (ROOT, SUB, FORK, ORPHAN))
         yield from (("read", f"codex:{sid[:13]}") for sid in (ROOT, SUB, FORK, ORPHAN))
         yield from (("read", f"claude:{CLAUDE[:8]}"), ("read", f"claude:{AGENT[:8]}"))
+        yield from (("read", f"{source}:{sid[:8]}") for source, sid in OTHERS.values())
+        yield from (("find", "--limit", "50", sid[:8]) for _, sid in OTHERS.values())
         yield from (("instructions",), ("instructions", "--standing"), ("state",))
         yield from (("observations", "read"), ("observations", "search", WORD, "failed"))
         yield from (("retrieve", WORD), ("retrieve", "--include-tools", WORD, "failed"))
@@ -195,11 +250,48 @@ class SweepTests(unittest.TestCase):
         self.assertEqual({n: k for n, k in stored.items() if k}, {}, "generated files")
 
     def test_id_rules(self):
-        self.sweep(self.lab(), ids=[ROOT[:13], ORPHAN[:13], CLAUDE[:8]])
+        self.sweep(self.lab(), ids=EVERY_RULE)
 
     def test_folder_rule(self):
         lab = self.lab(private=True)
         self.sweep(lab, folders=[lab.cwd])
+
+    def test_each_copilot_and_antigravity_session_on_its_own(self):
+        """One rule hides exactly its own session, and for Antigravity the subagent with it. All others stay visible."""
+        lab = self.lab()
+        searches = [("find", "--limit", "50", WORD), ("find", "--limit", "50", "--ranked", WORD)]
+        reads = {marker: ("read", f"{source}:{sid[:8]}") for marker, (source, sid) in OTHERS.items()}
+        everything = {name for name in MARKERS if name not in ("path", "tool")}
+        for marker, (_, sid) in OTHERS.items():
+            gone = {"antigravity", "antigravity_subagent"} if marker == "antigravity" else {marker}
+            with self.subTest(marker):
+                lab.rules()
+                lab.run("refresh")
+                self.assertEqual(set(lab.leaks(searches)[" ".join(searches[0])]), everything)
+                self.assertIn(MARKERS[marker], lab.run(*reads[marker]))
+                lab.rules(ids=[sid[:8]])
+                for when in ("before refresh", "after refresh"):
+                    for names in lab.leaks(searches).values():
+                        self.assertEqual(set(names) - {"path"}, everything - gone, when)
+                    self.assertEqual(len(lab.leaks(searches)), len(searches), when)
+                    for name in gone:
+                        self.assertNotIn(MARKERS[name], lab.run(*reads[name]), when)
+                    report = lab.run("refresh")
+                for name in gone:
+                    source, other = OTHERS[name]
+                    self.assertIn(f"{source}_{other[:8]}.md", report)
+
+    def test_a_deleted_copilot_or_antigravity_log_keeps_its_folder_rule(self):
+        lab = self.lab(private=True)
+        shutil.rmtree(lab.home / "copilot/state" / COPILOT_AGENT)
+        shutil.rmtree(lab.home / "gravity/cli/brain" / GRAVITY)
+        lab.run("refresh")
+        search = ("find", "--limit", "50", WORD)
+        self.assertLessEqual({"copilot_agent", "antigravity"}, set(lab.leaks([search])[" ".join(search)]))
+        lab.rules(folders=[lab.cwd])
+        for _ in range(2):  # at once, and after refresh
+            self.assertEqual(lab.leaks([search]), {})
+            lab.run("refresh")
 
     def curated(self, lab):
         """Knowledge, state, handover and fact, each with its own marker and a citation of the excluded session."""
@@ -242,7 +334,7 @@ class SweepTests(unittest.TestCase):
             return {name for name, marker in MARKERS.items() if marker in text}
 
         before = on_disk()
-        lab.rules(ids=[ROOT[:13], ORPHAN[:13], CLAUDE[:8]])
+        lab.rules(ids=EVERY_RULE)
         report = lab.run("refresh").replace("\\", "/")
         self.assertEqual(on_disk(), before)
         self.assertGreater(len(before), 6)
