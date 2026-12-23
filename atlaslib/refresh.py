@@ -95,13 +95,19 @@ def cited_paths(cfg):
 
 
 def excluded_mentions(cfg, sources):
-    """`file` or `file:line` in findings/ and knowledge/ that come from, or cite, an excluded session (D61)."""
+    """`file` or `file:line` in findings/ and knowledge/, with handovers and facts, that come from, or cite, an excluded
+    session (D61). Text that names no session cannot be found this way."""
     knowledge = cfg["project"]["knowledge_dir"]
     out = []
-    for folder in (knowledge.parent / "findings", knowledge):
-        for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for folder, pattern in (
+        (knowledge.parent / "findings", "*.md"),
+        (knowledge, "*.md"),
+        (knowledge / "handovers", "*.md"),
+        (knowledge, "temporal-facts.jsonl"),
+    ):
+        for md in sorted(folder.glob(pattern)) if folder.is_dir() else []:
             name = os.path.relpath(md, cfg["home"])
-            if folder != knowledge and sources.file_state(md.name) == "excluded":
+            if folder.name == "findings" and sources.file_state(md.name) == "excluded":
                 out.append(name)
                 continue
             lines = md.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -334,7 +340,10 @@ def cmd_refresh(cfg, args):
     sources = Sources(cfg)
     kept = excluded_mentions(cfg, sources)
     print()
-    print(f"Kept text of excluded sessions (findings are not searched; delete what must go): {len(kept)}")
+    print(
+        "Kept text of excluded sessions, still readable on disk (find skips the findings; knowledge, handovers "
+        f"and facts are still shown; nothing is deleted): {len(kept)}"
+    )
     for place in kept:
         print(f"  {place}")
 

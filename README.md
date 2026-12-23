@@ -104,13 +104,16 @@ dependencies.
 ### Design highlights
 
 - **Transcripts are leads, not truth.** "The data is at X" in a past session counts only after a timeout-guarded
-  check confirms X exists. Knowledge files mark paths `✓` or `✗` with the check date.
+  check confirms X exists. A stored check carries its time and describes that moment, not the present, so look again
+  before you rely on it.
 - **Every claim cites its source**: `[codex:<id13> <date>]`, `[claude:<id8> <date>]`, `[copilot:<id8> <date>]` or
   `[file:<path>]`, so you can trace it back and re-verify it.
 - **Review state is explicit.** The ledger stores a content hash per reviewed session, so a session that grows after
   review shows up again, and `mark-reviewed` only accepts sessions listed in the report you worked from.
 - **Self-correcting.** `refresh` flags sessions that consulted the atlas and then called something in it wrong or
   stale, so those get reviewed first.
+- **Excluding is not deleting.** A session you exclude disappears from the commands, but text already written from it stays
+  on disk, where an agent can open it ([details](docs/configuration.md#what-excluding-a-session-does)).
 - **Replay is not new evidence.** History that T3 Code carries into a new provider thread is separated from the
   user's new message, so a correction survives and repeated history is not indexed again (D35).
 - **Every choice is documented.** 37 numbered [design decisions](docs/design-decisions.md) record the alternatives

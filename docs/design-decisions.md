@@ -818,10 +818,12 @@ evaluated later against this source-linked lookup. No model call, raw path argum
 
 ## D61. Findings follow the exclusion rules and never vouch for the present (2026-12-23)
 
+- **Scope:** a mitigation in the `researchatlas` commands. It is not a privacy barrier for agents: an agent that can open
+  the atlas folder can read what the commands leave out. What stays reachable is listed below.
 - **Why (exclusion):** excluding a session removed it from the index and from session search, but `find` read every file in
   `findings/`, so what had been logged from it was still shown.
-- **Decision:** findings of a session under `exclude_ids` or `exclude_cwd`, or of its subagents and forks, are never
-  searched. This covers later parts (`_2`) and single lines that cite such a session. The rules are read from the
+- **Decision:** `find` does not search the findings of a session under `exclude_ids` or `exclude_cwd`, or of its
+  subagents and forks. This covers later parts (`_2`) and single lines that cite such a session. The rules are read from the
   configuration at every search, so a new rule works before the next `extract`; until then stored paths are not
   searched, `read` refuses the session, and `paths` asks for `extract` first.
 - **Record:** the index forgets the folder and parent of a session that leaves it. `extract` therefore keeps
@@ -831,13 +833,19 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   record. Hiding everything that is not indexed was rejected for this reason.
 - **When it cannot be told:** without that file (a work folder from an earlier version) a finding of an unindexed session
   is held back, with a note, until `extract` has run.
-- **Nothing is deleted.** `refresh` lists findings files and lines, and knowledge lines, that come from or cite an excluded
-  session. Knowledge pages are curated, so `find` still shows them.
-- **Not a deletion:** the kept files stay readable for anything that opens `findings/` without the CLI, and agents do that
-  with `grep` and `cat`. To remove the content, delete what `refresh` lists.
-- **Checked** by a black-box sweep over every command that prints session data (`tests/test_exclusion_sweep.py`).
-- **Limit:** a session that left the index before the first `extract` of this version has no recorded folder. An id rule
-  applies to it; a folder rule cannot.
+- **Nothing is moved or deleted.** `refresh` lists the findings files, and the lines in findings, knowledge pages,
+  handovers and facts, that come from or cite an excluded session.
+- **Still reachable** (each has a test in `tests/test_exclusion_sweep.py`):
+  - *Direct file access.* Findings files stay as they are, for `grep`, `cat` or an editor. In a pilot with
+    36 agent sessions, 28 of the 33 that needed memory touched findings files that way.
+  - *Curated notes.* Knowledge pages (`find`, `retrieve`), `CURRENT_STATE.md` (`state`), handovers and facts
+    (`facts query`, `retrieve`) that cite an excluded session are still shown. They were written from several sources, and leaving out single lines
+    could change what the rest says. Text that names no session is not even listed.
+  - *Legacy orphans.* A session that left the index before the first `extract` of this version has no recorded folder
+    or parent. A rule for its own id applies; a folder rule, or a rule for its parent, does not. Its findings are
+    shown as `source no longer indexed`.
+- **Never covered:** the provider's own transcripts, saved `refresh` reports, Git history, backups and other tools.
+- **Checked** by a black-box sweep over the commands that print session data. It covers Codex and Claude sessions.
 - **Why (path checks):** `check-claims` wrote `✓exists` without a date, `find` printed it as it was, and `refresh` checked only
   the paths of the knowledge files. A file deleted months later still read as existing.
 - **Decision:** a stored check is history. `check-claims` writes `✓existed`, `✗missing` or `?unreachable` with the time
@@ -854,4 +862,4 @@ evaluated later against this source-linked lookup. No model call, raw path argum
 - **Ties** in the ranking use the date of the citation. The latest date anywhere in the text used to count, so a planned
   date in the future won.
 - **Unchanged:** which findings match and how they are scored. Whether a correction should rank above what it replaces
-  waits for the pilot in `evaluation/findings_downstream`.
+  is a separate question.

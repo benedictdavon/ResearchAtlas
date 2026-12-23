@@ -201,19 +201,75 @@ class SweepTests(unittest.TestCase):
         lab = self.lab(private=True)
         self.sweep(lab, folders=[lab.cwd])
 
-    def test_what_exclusion_does_not_do(self):
-        """Known limits, stated in D61: kept files stay on disk, and curated knowledge pages stay searchable."""
+    def curated(self, lab):
+        """Knowledge, state, handover and fact, each with its own marker and a citation of the excluded session."""
+        kdir, cite = lab.home / "projects/lab/knowledge", f"[codex:{ROOT[:13]} 2026-10-10]"
+        (kdir / "handovers").mkdir(parents=True, exist_ok=True)
+        head = "Updated UTC: 2026-10-10T11:00:00Z\nRevision: 1\nProject: lab\nBase: main\n"
+        for name, text in (
+            ("decisions.md", f"# D\n\n## Lab\n- {WORD} zqcurated {cite}\n"),
+            ("CURRENT_STATE.md", f"# Project state\n{head}Objective: zqstate {cite}\nNext safe action: none\n"),
+            ("handovers/t-1.md", f"# t-1\nTask: t-1\nProject: lab\nObjective: zqhandover {cite}\n"),
+        ):
+            (kdir / name).write_text(text, encoding="utf-8")
+        when = ("--recorded-at", "2026-10-10T11:00:00Z", "--valid-from", "2026-10-10T11:00:00Z")
+        what = ("--id", "f1", "--subject", "lab", "--predicate", "status", "--value", "zqfact", "--evidence-id", "e1")
+        self.assertIn("Recorded", lab.run("facts", "record", *what, *when, "--citation", cite))
+        return kdir
+
+    def test_limit_curated_notes_are_reported_and_still_shown(self):
         lab = self.lab()
-        page = lab.home / "projects/lab/knowledge/decisions.md"
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(f"# D\n\n## Lab\n- {WORD} zqcurated [codex:{ROOT[:13]} 2026-10-10]\n", encoding="utf-8")
+        kdir = self.curated(lab)
         lab.rules(ids=[ROOT[:13]])
         report = lab.run("refresh").replace("\\", "/")
         self.assertIn("zqcurated", lab.run("find", WORD))
-        self.assertIn("knowledge/decisions.md:4", report)
-        kept = lab.home / f"projects/lab/findings/codex_{ROOT[:13]}.md"
-        self.assertIn(MARKERS["root"], kept.read_text(encoding="utf-8"))
-        self.assertIn(f"findings/{kept.name}", report)
+        self.assertIn("zqstate", lab.run("state"))
+        when = ("--as-of", "2026-10-11T00:00:00Z")
+        self.assertIn("zqfact", lab.run("facts", "query", *when))
+        self.assertIn("zqfact", lab.run("retrieve", "--strategy", "facts", *when, "lab", "status"))
+        self.assertIn("zqcurated", lab.run("retrieve", "--strategy", "knowledge", WORD))
+        for place in ("decisions.md:4", "CURRENT_STATE.md:6", "handovers/t-1.md:4", "temporal-facts.jsonl:1"):
+            self.assertIn(f"projects/lab/knowledge/{place}\n", report.replace("\r", ""))
+        self.assertIn("zqhandover", (kdir / "handovers/t-1.md").read_text(encoding="utf-8"))
+
+    def test_limit_findings_stay_readable_on_disk(self):
+        """The commands are the only barrier. Anything that opens the files still finds every marker."""
+        lab = self.lab()
+        folder = lab.home / "projects/lab/findings"
+
+        def on_disk():
+            text = "".join(p.read_text(encoding="utf-8") for p in folder.glob("*.md"))
+            return {name for name, marker in MARKERS.items() if marker in text}
+
+        before = on_disk()
+        lab.rules(ids=[ROOT[:13], ORPHAN[:13], CLAUDE[:8]])
+        report = lab.run("refresh").replace("\\", "/")
+        self.assertEqual(on_disk(), before)
+        self.assertGreater(len(before), 6)
+        self.assertIn(f"findings/codex_{ROOT[:13]}.md", report)
+
+    def test_limit_a_legacy_orphan_has_no_known_folder_or_parent(self):
+        """A session that left the index before `departed.jsonl` existed: only a rule for its own id can apply."""
+        lab = self.lab(private=True)
+        lab.codex(FORK, "x", forked_from_id=ROOT).unlink()
+        lab.run("extract")
+        record = lab.home / "work/departed.jsonl"
+        self.assertIn(ORPHAN, record.read_text(encoding="utf-8"))
+        record.unlink()  # as an earlier version left it
+        lab.rules(ids=[ROOT[:13]], folders=[lab.cwd])
+        waiting = lab.run("find", "--limit", "50", WORD)
+        self.assertIn("not searched until extract", waiting)
+        self.assertNotIn(MARKERS["orphan"], waiting)
+        lab.run("extract")
+        after = lab.run("find", "--limit", "50", WORD)
+        self.assertNotIn(MARKERS["root"], after)
+        for marker in ("orphan", "fork"):  # in the excluded folder, and a fork of the excluded session: nobody can tell
+            line = next(x for x in after.split("\n") if MARKERS[marker] in x)
+            self.assertIn("[source no longer indexed]", line)
+        lab.rules(ids=[ORPHAN[:13], FORK[:13]])
+        after = lab.run("find", "--limit", "50", WORD)
+        self.assertNotIn(MARKERS["orphan"], after)
+        self.assertNotIn(MARKERS["fork"], after)
 
 
 class StaleStatusTests(unittest.TestCase):

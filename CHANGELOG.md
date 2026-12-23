@@ -25,8 +25,10 @@ All notable changes to this project are documented here. The format follows
 - Optional `codex_archived_sessions` source for archived Codex rollouts (D53).
 
 ### Fixed
-- Findings of a session excluded with `exclude_ids` or `exclude_cwd` are no longer shown by `find`, nor those of its
-  subagents and forks. New rules apply at once, and `refresh` lists text kept from excluded sessions (D61).
+- `find` no longer shows findings of a session excluded with `exclude_ids` or `exclude_cwd`, or of its subagents and
+  forks. New rules apply at once. This is a mitigation in the commands, not a removal: the files stay readable on disk,
+  and knowledge pages, state, handovers and facts that cite an excluded session are still shown. `refresh` lists them
+  (D61, [what excluding a session does](docs/configuration.md#what-excluding-a-session-does)).
 - Path statuses in findings carry the time of the check, and `find` shows them as past checks, never as existing now.
   `missing`, `unreachable` and `unchecked` are separate, and `refresh` checks the paths of findings too (D61).
 - `find` labels findings whose session is stale or no longer indexed, and breaks ties by the citation date instead of any

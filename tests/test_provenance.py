@@ -184,12 +184,10 @@ class ExclusionTests(ProvenanceCase):
         page = self.cfg["project"]["knowledge_dir"] / "decisions.md"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(f"# D\n\n## Loader\n- Batch is 64. [codex:{ONE[:13]} 2026-10-10]\n", encoding="utf-8")
-        self.assertIn(
-            "Kept text of excluded sessions (findings are not searched; delete what must go): 0", self.cli("refresh")[1]
-        )
+        self.assertIn("still shown; nothing is deleted): 0", self.cli("refresh")[1])
         self.rules(ids=[ONE[:13]])
         out = self.cli("refresh")[1].replace("\\", "/")
-        self.assertIn("delete what must go): 2", out)
+        self.assertIn("still shown; nothing is deleted): 2", out)
         self.assertIn(f"findings/codex_{ONE[:13]}.md\n", out)
         self.assertIn("knowledge/decisions.md:4\n", out)
         self.assertTrue((self.findings / f"codex_{ONE[:13]}.md").exists())

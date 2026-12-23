@@ -101,8 +101,9 @@ listed under "Transcript diagnostics" on every run (D35).
    "Changed since review" as `<source>:<short id>  <start>  <kind>  sha=<12 hex>  <title>`, each followed by its
    condensed file. Then "Atlas feedback in these sessions": lines where a session that consulted the atlas called
    something in it wrong or stale.
-   Last, "Kept text of excluded sessions": findings files, and lines in findings or knowledge, that come from or cite a
-   session excluded by the configuration. `find` does not search such findings; nothing is deleted (D61).
+   Last, "Kept text of excluded sessions": findings files, and lines in findings, knowledge pages, handovers or facts, that
+   come from or cite a session excluded by the configuration. `find` skips such findings but shows the curated notes.
+   All of it stays readable on disk; nothing is moved or deleted (D61).
 2. **Cited paths.** Re-verifies every path cited in `knowledge/*.md` and lists those now `missing` or
    `unreachable`, with the `file:line` that cites them. `--no-verify-cited` skips this. A cited path is a backtick
    span, with any text from ` (` on removed and cut at the first space (unless the space starts a ` HH:MM:SS`
@@ -187,7 +188,7 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
    first: a rare word counts more than a common one, a word that only the session title has counts a little, and word
    endings such as `-s` and `-ing` are ignored. `[lacks: word]` names the words a finding does not have. When nothing in
    the atlas has every word, the output starts with `No match for all of ...`: read those findings as leads, not as an
-   answer (D60). Findings of excluded sessions are never searched. Each path shows its last
+   answer (D60). Findings of excluded sessions are not searched. Each path shows its last
    check, `[last checked <time>: existed | missing | unreachable]`, or `[unchecked]`: look again before using it.
    `[source stale]` and `[source no longer indexed]` say that the session cannot be opened as it was (D61).
 3. **Paths:** `paths.jsonl`, paths that existed at the last check first, then by number of sessions. `checked=` is when the status was found.

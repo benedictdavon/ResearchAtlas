@@ -101,8 +101,8 @@ agent state, then server transcripts.
 | `review_ledger` | Which sessions the knowledge base covers. Default: `reviewed_sessions.jsonl` next to `knowledge_dir` |
 | `roots` | Project folders. A session is selected if its working directory is under one, or if its text mentions one |
 | `cwd_also` | Extra folders that select a session by working directory only (e.g. the parent of several repos) |
-| `exclude_cwd` | Sessions started here are never selected. Include the atlas home, so work on the atlas isn't cited as research (D16). Findings logged from them earlier are not searched either (D61) |
-| `exclude_ids` | Session ids or id prefixes to skip, with their subagents and forks, e.g. sessions that only tested the atlas (D20). Takes effect at the next search; `refresh` lists what was kept from them (D61) |
+| `exclude_cwd` | Sessions started here are never selected. Include the atlas home, so work on the atlas isn't cited as research (D16). Findings logged from them earlier are not searched either; see [below](#what-excluding-a-session-does) |
+| `exclude_ids` | Session ids or id prefixes to skip, with their subagents and forks, e.g. sessions that only tested the atlas (D20). Takes effect at the next search; see [below](#what-excluding-a-session-does) |
 
 Subagents and forks of a selected session are always selected with it.
 
@@ -134,6 +134,27 @@ Each is compared by its own rules, wherever ResearchAtlas runs:
 - Paths are checked on disk only on a host that can reach them: Windows paths and shares on Windows, POSIX paths
   elsewhere. A path of the other flavor gets status `unreachable` ("cannot be checked from this host"), not
   `missing`.
+
+### What excluding a session does
+
+Excluding hides a session from the commands. **It is not a deletion and not a privacy barrier for agents** (D61).
+
+| Text from an excluded session, its subagents and forks | After the rule is added |
+|---|---|
+| Session text, findings, paths and tool calls, through `find`, `read`, `retrieve`, `instructions`, `observations`, `tool-result` and `paths` | Not shown |
+| Findings files in `projects/<project>/findings/` | **Stay on disk.** Any agent that can open the folder can read them |
+| Knowledge pages, `CURRENT_STATE.md`, handovers and facts that cite the session | **Still shown** by `find`, `retrieve`, `state` and `facts query`, and readable on disk |
+| Notes that use the session without citing it | **Still shown, and not listed.** Nothing marks where they came from |
+| Findings of a session that left the index before `departed.jsonl` existed | A rule for its own id works. A folder rule, or a rule for its parent, does not: its folder and parent were never recorded |
+| Provider transcripts, saved `refresh` reports, Git history, backups | Not touched |
+
+To remove the content:
+
+1. Run `refresh`. "Kept text of excluded sessions" lists files and `file:line` places.
+2. Delete those findings files, and edit the listed lines. A curated line may rest on other sources too.
+3. Look for findings marked `[source no longer indexed]`, and exclude those sessions by id if they belong to the
+   excluded work.
+4. If the atlas is in Git, the text also remains in its history.
 
 ## `[limits]`
 
