@@ -109,7 +109,8 @@ listed under "Transcript diagnostics" on every run (D35).
    time). Spans containing `<>{}*` or template tokens (`YYYY`, `HH:MM:SS`, `HHMMSS`) are ignored, spans starting
    with an abbreviation key are expanded, and spans marked `✗` are skipped as known-missing. A span in double
    quotes (`` `"C:\Lab Data\x.csv"` ``) is one path, spaces included. Windows paths are compared without regard to
-   case or slash direction (D37).
+   case or slash direction (D37). Then the paths in findings: counts by state, and those that were there and are missing
+   or unreachable for the first time since the last refresh (D61).
 3. **New paths.** Existing paths that weren't in `paths.jsonl` before this refresh, used in at least
    `[knowledge].new_path_min_sessions` sessions, and not under a cited path; caches such as `.git` and
    `__pycache__` are skipped. Top 30 (D18).
@@ -161,8 +162,10 @@ researchatlas check-claims FILE
 
 Checks one findings or claims file written by an agent, and rewrites it with fresh path statuses.
 
-- Each path in a `paths:` field gets `✓exists`, `✗missing` or `?…` from the last `paths` or `refresh` run. A relative
-  path is looked up in the session's folder and the project roots below it, and is marked only when it exists there.
+- Each path in a `paths:` field gets the result and time of its last check by `paths` or `refresh`: `✓existed <time>`,
+  `✗missing <time>` or `?unreachable <time>`; `?unchecked` when there was none. The mark describes that moment, not now.
+  A relative path is looked up in the session's folder and the project roots below it, and is marked only when it
+  existed there (D61).
 - Reported on stderr: a finding without a citation, a session that is not indexed, a date or line number that does not
   match the session, and text shaped like a password, key or token. The secret itself is never printed.
 
@@ -184,8 +187,10 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
    first: a rare word counts more than a common one, a word that only the session title has counts a little, and word
    endings such as `-s` and `-ing` are ignored. `[lacks: word]` names the words a finding does not have. When nothing in
    the atlas has every word, the output starts with `No match for all of ...`: read those findings as leads, not as an
-   answer (D60). Findings of excluded sessions are never searched (D61).
-3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
+   answer (D60). Findings of excluded sessions are never searched. Each path shows its last
+   check, `[last checked <time>: existed | missing | unreachable]`, or `[unchecked]`: look again before using it.
+   `[source stale]` and `[source no longer indexed]` say that the session cannot be opened as it was (D61).
+3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions. `checked=` is when the status was found.
 4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.
 

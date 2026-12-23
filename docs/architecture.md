@@ -56,6 +56,7 @@ mechanically, means every fact in the knowledge base can be traced to a session 
         ├── paths.jsonl                        # aggregated paths with verification status
         ├── unselected.jsonl                   # cache of parsed but unselected sessions
         ├── departed.jsonl                     # ids and folders of excluded or no longer indexed sessions (D61)
+        ├── finding_paths.jsonl                # last check of paths that only findings mention (D61)
         ├── tool-observations.json             # bounded body-free Codex/Claude observations (D43)
         └── refresh_<YYYYMMDD>.txt             # saved refresh reports
 ```

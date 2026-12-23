@@ -20,6 +20,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from atlaslib.claims import CITATION_RE as SOURCE_RE
+from atlaslib.claims import claim_folders, dated_paths, stored_checks
 from atlaslib.core import read_jsonl, work_paths
 from atlaslib.provenance import Sources
 
@@ -117,6 +119,7 @@ def stem(word):
 
 
 TITLE_CREDIT = 0.3  # for a word that only the session title has
+SOURCE_LABELS = {"stale": "source stale", "gone": "source no longer indexed"}
 HIDDEN = {"excluded", "unknown"}  # states of a cited session whose findings are never shown (D61)
 
 
@@ -129,7 +132,7 @@ def unchecked_findings(folder, sources):
 def find_findings(folder, words, home, sources=None):
     """Logged findings that contain any of the words, best first: (rank key, file label, line, heading, text, words it
     lacks). A finding is one or two sentences, so asking for every word hides most answers (D60). Each word counts by
-    how rare it is among the findings; ties go to the newest. A word in the session title is not lacking.
+    how rare it is among the findings; ties go to the newest citation. A word in the session title is not lacking.
     With `sources`, findings of excluded sessions are left out before anything is counted (D61)."""
     words = list(dict.fromkeys(words))
     stems = {w: stem(w) for w in words if w not in STOPWORDS} or {w: w for w in words}
@@ -153,7 +156,7 @@ def find_findings(folder, words, home, sources=None):
         if own:
             in_title = {w for w, s in stems.items() if w not in own and s in title}
             score = sum(idf[w] for w in stems if w in own) + TITLE_CREDIT * sum(idf[w] for w in stems if w in in_title)
-            date = max(re.findall(r"\d{4}-\d\d-\d\d", line), default="")
+            date = max((c[2] for c in SOURCE_RE.findall(line)), default="")  # not a date that the text mentions
             key = (-round(score, 6), [-ord(c) for c in date], md.name, n)
             lacks = [w for w in stems if w not in own | in_title]
             hits.append((key, os.path.relpath(md, home), n, heading, line, lacks))
@@ -168,6 +171,12 @@ def find_paths(path, words):
     hits = [r for r in read_jsonl(path) if all(w in (r.get("path") or "").lower() for w in words)]
     hits.sort(key=lambda r: (r.get("status") != "exists", -(r.get("n_sessions") or 0), r.get("path") or ""))
     return hits
+
+
+def source_label(sources, name, line):
+    """Say when the session behind a finding cannot be opened as it was."""
+    states = {sources.file_state(name), *sources.line_states(line)}
+    return "".join(f"  [{text}]" for state, text in SOURCE_LABELS.items() if state in states)
 
 
 def published_files(sdir, hidden=frozenset()):
@@ -469,14 +478,17 @@ def cmd_find(cfg, args):
             f"== findings: {complete} with every word, {len(logged) - complete} with some (from past sessions, best "
             "first; check files before relying on them)"
         )
+        known = stored_checks(cfg)
         for _, rel, n, heading, text, missing in logged[: args.limit]:
             label = f"  [lacks: {', '.join(missing)}]" if missing else ""
-            print(f"  {rel}:{n}  [{heading}]  {text[2:].strip()}{label}")
+            shown = dated_paths(text[2:].strip(), known, claim_folders(cfg, text, sources.rows))
+            print(f"  {rel}:{n}  [{heading}]  {shown}{source_label(sources, Path(rel).name, text)}{label}")
         more(len(logged), args.limit)
     if paths:
         print(f"== paths.jsonl: {len(paths)} matching paths (existing first, most sessions first)")
         for r in paths[: args.limit]:
-            print(f"  {r.get('path')}  status={r.get('status')} n_sessions={r.get('n_sessions')}")
+            checked = r.get("checked_at") or "never"  # the status is what that check found, not what is there now
+            print(f"  {r.get('path')}  status={r.get('status')} checked={checked} n_sessions={r.get('n_sessions')}")
         more(len(paths), args.limit)
     if sess:
         order = "BM25, best message first" if ranked else "most matches first"

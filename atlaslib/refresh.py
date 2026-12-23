@@ -12,7 +12,8 @@ import time
 from collections import Counter
 
 from atlaslib import path_text
-from atlaslib.core import read_jsonl, work_paths
+from atlaslib.claims import FINDING_PATHS, MARKED_RE, PATHS_FIELD_RE, claim_folders, stored_checks
+from atlaslib.core import read_jsonl, work_paths, write_jsonl
 from atlaslib.extract import cmd_extract
 from atlaslib.paths import _paths_now_iso, cmd_paths, verify_paths
 from atlaslib.provenance import Sources
@@ -105,6 +106,64 @@ def excluded_mentions(cfg, sources):
                 continue
             lines = md.read_text(encoding="utf-8", errors="replace").split("\n")
             out += [f"{name}:{n}" for n, line in enumerate(lines, 1) if "excluded" in sources.line_states(line)]
+    return out
+
+
+def finding_paths(cfg, sources):
+    """[(paths it may mean, it was seen when logged, `file:line`)] for each path in a finding's `paths:` field, without
+    the findings of excluded sessions."""
+    folder, out = cfg["project"]["knowledge_dir"].parent / "findings", []
+    for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+        if sources.file_state(md.name) in ("excluded", "unknown"):
+            continue
+        for n, line in enumerate(md.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+            field = PATHS_FIELD_RE.search(line) if line.startswith("- ") else None
+            if not field or sources.line_states(line) & {"excluded", "unknown"}:
+                continue
+            for path, mark, _ in MARKED_RE.findall(field.group(0)):
+                path = path.strip()
+                full = [path]
+                if path_text.flavor(path) is None:
+                    full = [f"{f.rstrip('/')}/{path}" for f in claim_folders(cfg, line, sources.rows)]
+                if full:
+                    out.append((full, mark.startswith("✓"), f"{md.name}:{n}"))
+    return out
+
+
+def check_findings(cfg, sources, rows, before):
+    """Check every path of the findings, reusing what this refresh has just verified (`rows`), and store the rest for
+    `find`. `before`: the checks stored earlier. Prints counts, and the paths that were there and no longer are."""
+    wanted = finding_paths(cfg, sources)
+    fresh = {path_text.key(r["path"]): r for r in rows}
+    rest = sorted({p for full, _, _ in wanted for p in full if path_text.key(p) not in fresh})
+    checked = verify_paths(rest, cfg["paths"]["verify_timeout_s"])
+    write_jsonl(work_paths(cfg)["work"] / FINDING_PATHS, [{"path": p, **checked[p]} for p in rest])
+    now = {**{path_text.key(p): r for p, r in checked.items()}, **fresh}
+    counts, lost = Counter(), {}
+    for key, places in _by_meaning(wanted).items():
+        results = [(p, now[path_text.key(p)]["status"]) for p in key]
+        # Not there in one folder proves nothing while another could not be looked at.
+        path, status = min(results, key=lambda r: ("exists", "unreachable", "missing").index(r[1]))
+        earlier = {before.get(path_text.key(p), (None,))[0] for p in key}
+        seen = any(was for was, _ in places) or "exists" in earlier
+        if len(key) > 1 and status != "exists" and not seen:
+            status = "not found (relative)"
+        counts[status] += 1
+        if status in ("missing", "unreachable") and seen:
+            lost[path] = (status, status not in earlier, [place for _, place in places])
+    new = {p: v for p, v in lost.items() if v[1]}
+    print(f"Paths in findings: {sum(counts.values())}; " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    print(f"Findings paths that were there and are no longer OK: {len(lost)}; new since the last refresh: {len(new)}")
+    for path, (status, _, places) in sorted(new.items())[:FREQ_CAP]:
+        print(f"  {status}  {path}  <- {', '.join(places)}")
+    if len(new) > FREQ_CAP:
+        print(f"  ({len(new) - FREQ_CAP} more)")
+
+
+def _by_meaning(wanted):
+    out = {}
+    for full, was, place in wanted:
+        out.setdefault(tuple(full), []).append((was, place))
     return out
 
 
@@ -216,6 +275,7 @@ def cmd_refresh(cfg, args):
     )
 
     old_paths = {r["path"] for r in read_jsonl(wp["paths"])} if wp["paths"].exists() else None
+    before = stored_checks(cfg)
     t0 = time.monotonic()
     rc, out = run_quiet(cmd_paths, cfg, argparse.Namespace(no_verify=False))
     if rc:
@@ -271,7 +331,8 @@ def cmd_refresh(cfg, args):
             print(f"      {text}")
 
     # Text kept from sessions that are excluded now. Reported, never deleted.
-    kept = excluded_mentions(cfg, Sources(cfg))
+    sources = Sources(cfg)
+    kept = excluded_mentions(cfg, sources)
     print()
     print(f"Kept text of excluded sessions (findings are not searched; delete what must go): {len(kept)}")
     for place in kept:
@@ -282,7 +343,7 @@ def cmd_refresh(cfg, args):
     abbrev_roots = {v.rstrip("/") for v in cfg["knowledge"]["abbreviations"].values()}
     print()
     if args.no_verify_cited:
-        print("Cited paths in knowledge/*.md: verification skipped (--no-verify-cited)")
+        print("Cited paths in knowledge/*.md and findings: verification skipped (--no-verify-cited)")
     else:
         n_unique, counts, bad = check_cited(cited, cfg["paths"]["verify_timeout_s"])
         print(
@@ -292,6 +353,7 @@ def cmd_refresh(cfg, args):
         print(f"Cited paths no longer OK (missing or unreachable): {len(bad)}")
         for p, status, err, where in bad:
             print(f"  {status}  {p}  <- {', '.join(where)}" + (f"  ({err})" if err else ""))
+        check_findings(cfg, sources, rows, before)
 
     # Step 3c: frequent paths not yet cited.
     print()

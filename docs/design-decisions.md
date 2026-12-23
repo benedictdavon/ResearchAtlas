@@ -835,3 +835,20 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   session. Knowledge pages are curated, so `find` still shows them.
 - **Limit:** a session that left the index before the first `extract` of this version has no recorded folder. An id rule
   applies to it; a folder rule cannot.
+- **Why (path checks):** `check-claims` wrote `✓exists` without a date, `find` printed it as it was, and `refresh` checked only
+  the paths of the knowledge files. A file deleted months later still read as existing.
+- **Decision:** a stored check is history. `check-claims` writes `✓existed`, `✗missing` or `?unreachable` with the time
+  of the check, and `?unchecked` when there was none. `find` prints the newest dated check in words, `[last checked
+  <time>: existed]`, and never that a path exists. Undated marks of older files are shown as `[unchecked]`. Results from
+  `paths.jsonl` carry `checked=<time>`.
+- **Three states:** `missing` was looked for and not there; `unreachable` could not be looked at (time limit, mount, access,
+  a path of another system); `unchecked` was never looked at. If one of several possible places could not be looked at,
+  the path is `unreachable`, not `missing`.
+- **`refresh`** checks the paths of findings as well and stores the results in `finding_paths.jsonl` in the work folder. It
+  lists those that were there and are not any more, once; findings are a record, so old losses are only counted. No
+  findings file is edited.
+- **Source state:** a finding whose session is stale or no longer indexed is labelled and kept.
+- **Ties** in the ranking use the date of the citation. The latest date anywhere in the text used to count, so a planned
+  date in the future won.
+- **Unchanged:** which findings match and how they are scored. Whether a correction should rank above what it replaces
+  waits for the pilot in `evaluation/findings_downstream`.

@@ -129,6 +129,22 @@ class ExclusionTests(ProvenanceCase):
                 self.cli("extract")
                 self.assertNotIn("is 68", self.found())
 
+    def test_extract_and_search_agree_when_the_excluded_parent_is_gone(self):
+        self.session(ONE, "2026-10-10", "amber start", cwd=ROOT_DP + "/private")
+        self.session(CHILD, "2026-10-25", "amber sub", parent_thread_id=ONE)
+        self.finding(CHILD, "2026-10-25", "Amber child is 68")
+        self.cli("extract")
+        self.raw[ONE].unlink()
+        self.cli("extract")
+        for rule in ({"ids": [ONE[:13]]}, {"cwd": ROOT_DP + "/private"}):
+            with self.subTest(rule):
+                self.rules(**rule)
+                self.cli("extract")
+                out = self.found()
+                self.assertNotIn("is 68", out)
+                self.assertNotIn("amber sub", out)
+                self.assertNotIn("exclusion rules changed", out)
+
     def test_a_rule_added_after_the_transcript_was_deleted(self):
         self.session(CHILD, "2026-10-25", "amber sub", cwd=ROOT_DP + "/private/notes")
         self.finding(CHILD, "2026-10-25", "Amber private is 67")

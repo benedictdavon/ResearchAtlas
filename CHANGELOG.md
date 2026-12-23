@@ -27,6 +27,10 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Findings of a session excluded with `exclude_ids` or `exclude_cwd` are no longer shown by `find`, nor those of its
   subagents and forks. New rules apply at once, and `refresh` lists text kept from excluded sessions (D61).
+- Path statuses in findings carry the time of the check, and `find` shows them as past checks, never as existing now.
+  `missing`, `unreachable` and `unchecked` are separate, and `refresh` checks the paths of findings too (D61).
+- `find` labels findings whose session is stale or no longer indexed, and breaks ties by the citation date instead of any
+  date in the text (D61).
 - Prompts that T3 Code writes itself (delegated-task results, pull request updates, restart notices) no longer
   count as the user's, in Claude, Codex and Antigravity sessions (D57).
 - Keep prompts typed in T3 Code for Claude sessions, as `USER (via T3)`; they were dropped, with their titles and

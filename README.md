@@ -47,8 +47,8 @@ $ researchatlas find labels
       :11  - **Superseded:** `BS/data/labels/v1/labels.csv` ✗ 2026-03-16, removed after the `site_b` relabel.
   ...
 == paths.jsonl: 2 matching paths (existing first, most sessions first)
-  /tmp/atlas-demo/research/birdsong/data/labels/v2/labels.csv  status=exists n_sessions=1
-  /tmp/atlas-demo/research/birdsong/data/labels/v1/labels.csv  status=missing n_sessions=1
+  /tmp/atlas-demo/research/birdsong/data/labels/v2/labels.csv  status=exists checked=2026-03-16T09:00:00Z n_sessions=1
+  /tmp/atlas-demo/research/birdsong/data/labels/v1/labels.csv  status=missing checked=2026-03-16T09:00:00Z n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   ...
 ```

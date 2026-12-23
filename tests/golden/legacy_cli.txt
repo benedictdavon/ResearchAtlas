@@ -20,7 +20,7 @@ rc=0
   knowledge/decisions.md:8  Seed policy
       :9  - **Current:** seed 937 for every validation run. [file:config/eval.toml]
 == paths.jsonl: 1 matching paths (existing first, most sessions first)
-  /mnt/data/demo_project/splits/validation_b.json  status=exists n_sessions=1
+  /mnt/data/demo_project/splits/validation_b.json  status=exists checked=never n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   codex:01a1619b-8270 — Validation split check  [3 msg]
       work/sessions/codex_01a1619b-8270.md:1  # codex:01a1619b-8270 — Validation split check
@@ -69,7 +69,7 @@ rc=0
   knowledge/datasets.md:3  Field recordings
       :7  # not a heading: validation split notes
 == paths.jsonl: 1 matching paths (existing first, most sessions first)
-  /mnt/data/demo_project/splits/validation_b.json  status=exists n_sessions=1
+  /mnt/data/demo_project/splits/validation_b.json  status=exists checked=never n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   codex:01a1619b-8270 — Validation split check  [3 msg]
       work/sessions/codex_01a1619b-8270.md:5  Which validation split do we use for the benchmark?
@@ -85,7 +85,7 @@ rc=0
       :4  Superseded: use split A for benchmark validation.
   (1 more; raise --limit)
 == paths.jsonl: 1 matching paths (existing first, most sessions first)
-  /mnt/data/demo_project/splits/validation_b.json  status=exists n_sessions=1
+  /mnt/data/demo_project/splits/validation_b.json  status=exists checked=never n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   codex:01a1619b-8270 — Validation split check  [4 msg]
       work/sessions/codex_01a1619b-8270.md:1  # codex:01a1619b-8270 — Validation split check

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from atlaslib import path_text, publication
 from atlaslib.core import ProjectMatcher, _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
-from atlaslib.provenance import DEPARTED, departed_rows
+from atlaslib.provenance import DEPARTED, departed_rows, excluded_sessions
 from atlaslib.sources import SOURCES
 from atlaslib.transcript_io import open_transcript, plain_name
 
@@ -155,20 +155,22 @@ def unreadable_codex(raw, configured):
     return bool(present) and not any(codex_meta(p) for p in present)
 
 
-def select_candidates(cands, cfg):
-    """Selection by cwd, then by parent, per docs/cli.md, extract. Returns key -> selected_by (mention is pass C)."""
+def select_candidates(cands, cfg, known=()):
+    """Selection by cwd, then by parent, per docs/cli.md, extract. Returns key -> selected_by (mention is pass C).
+    `known`: rows of sessions seen before, so that an excluded parent counts after its transcript is gone (D61)."""
     proj, excl = cfg["project"], cfg["project"]["exclude_cwd"]
     cwd_roots = proj["roots"] + proj["cwd_also"]
     ex_ids = tuple(proj.get("exclude_ids", []))
     for c in cands:
         c["excluded"] = under(c["cwd"], excl) or bool(
-            ex_ids and (c["id"].startswith(ex_ids) or c.get("owner_session_id", "").startswith(ex_ids))
+            ex_ids and any((c.get(k) or "").startswith(ex_ids) for k in ("id", "owner_session_id", "parent_id"))
         )
     # Children of an excluded session (subagents, forks) are excluded too (D20).
+    gone = excluded_sessions(known, proj)
     changed = True
     while changed:
         changed = False
-        out = {c["key"] for c in cands if c["excluded"]}
+        out = gone | {c["key"] for c in cands if c["excluded"]}
         for c in cands:
             if not c["excluded"] and c["parent_id"] and (c["source"], c["parent_id"]) in out:
                 c["excluded"] = changed = True
@@ -391,7 +393,10 @@ def extract_staged(cfg, args, wp, stage):
     assign_names(cands, prev, legacy_keys)
     prior_candidates = prev | {new: prev[old] for old, new in legacy_keys.items()}
     ctx["prev"] = prior_candidates
-    sel = select_candidates(cands, cfg)
+    # Sessions seen before: the last index, and those that have left it (D61).
+    left = wp["work"] / DEPARTED
+    known = [*(read_jsonl(left) if left.exists() else ()), *prev.values()]
+    sel = select_candidates(cands, cfg, known)
     for mod in SOURCES.values():
         mod.prepare(cfg, ctx)
     needles = mention_needles(cfg)
@@ -488,8 +493,6 @@ def extract_staged(cfg, args, wp, stage):
             kept += 1
 
     # Remember sessions that are excluded or left the index, so their findings can be told apart later (D61).
-    left = wp["work"] / DEPARTED
-    known = [*(read_jsonl(left) if left.exists() else ()), *prev.values()]
     write_jsonl(stage / DEPARTED, departed_rows(known, cands, {(r["source"], r["id"]) for r in rows}))
 
     # Publish the index, changed pairs and removals in one recoverable operation.
