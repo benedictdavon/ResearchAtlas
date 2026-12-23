@@ -178,8 +178,11 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
 1. **Knowledge:** `knowledge/*.md` split into Markdown sections. A section matches when all words occur in it or its
    heading path; sections with one line containing all words rank first. Prints `file:line  heading path` and up
    to three matching lines (D26).
-2. **Findings:** single logged findings in `findings/*.md` that contain the words; the session title counts too. Most
-   matching words first, then newest. The group is absent when there are no findings files (D59).
+2. **Findings:** single logged findings in `findings/*.md` (D59), printed in full. Any of the words can match, best
+   first: a rare word counts more than a common one, a word that only the session title has counts a little, and word
+   endings such as `-s` and `-ing` are ignored. `[lacks: word]` names the words a finding does not have. When nothing in
+   the atlas has every word, the output starts with `No match for all of ...`: read those findings as leads, not as an
+   answer (D60).
 3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
 4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.

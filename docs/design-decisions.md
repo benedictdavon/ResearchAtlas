@@ -790,3 +790,28 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   on sessions that were logged before. That paragraph and the digest step were not tested.
 - **Unchanged:** `claim-extraction.md`, which the evaluations replay. `initial-build.md` and `digest.md` did change, so a new
   replay is not directly comparable with the earlier ones.
+
+## D60. `find` shows findings that have only some of the words (2026-12-23)
+
+- A finding is one or two sentences, and `find` asked for every search word in one of them. In a reading test (24 questions,
+  Haiku and Sonnet, one run each) agents first searched with 2 to 5 words and rarely saw a finding from the right session.
+  With the findings files they answered about as well as without them (Haiku 16.5 and 16.5 of 24, Sonnet 21 and 20) and
+  did not save the 30% of tokens that was the pass rule (Haiku 29%, Sonnet -4%).
+- **Decision:** any word can match. A word counts by its rarity among the findings (IDF), a word that only the session title
+  has counts 0.3, common endings are ignored, ties go to the newest. Each finding names the words it lacks and is printed
+  in full, because a cut one costs another step.
+- **Kept:** `No match for all of ...` comes first when nothing in the atlas has every word. Knowledge, paths and sessions still
+  need every word, so their output is unchanged.
+- **Measured without a model.** A finding counts as right when it is from the fact's session and holds a good part of the fact,
+  judged without the query. The design was chosen on the first two rows; the last was run once, afterwards:
+
+  | Searches | n | Right finding in the first 10 | Nothing shown | Found before, lost now |
+  |---|---|---|---|---|
+  | First searches agents typed | 76 | 20% → 58% | 55% → 0% | 0 |
+  | Their later searches | 76 | 20% → 32% | 45% → 7% | 0 |
+  | Random words from facts, 10 held-out sessions | 448 | 23% → 69% | 60% → 0% | 0 |
+
+- **Rejected:** BM25, a bonus for the number of words, credit for words elsewhere in the same session, and matching parts of
+  joined names gained 0 to 3 points or lost some. A minimum score lost right findings.
+- **Limits:** output grows from about 350 to 1,300 tokens per search. Whether agents now take fewer steps, answer better, or read
+  too much into partial matches was not measured. The held-out searches are made up, from two projects.

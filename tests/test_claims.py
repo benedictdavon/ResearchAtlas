@@ -113,8 +113,45 @@ class CheckClaimsTests(TempAtlasCase):
             encoding="utf-8",
         )
         out = self.cli("find", "loader", "amber")[1]
-        self.assertIn("== findings: 1 logged findings", out)
+        self.assertIn("== findings: 1 with every word, 0 with some", out)
         self.assertIn(":5  [SETTINGS]  Amber dither is 15%", out)
+        self.assertNotIn("lacks", out)
+
+    def findings(self, *lines):
+        folder = self.cfg["project"]["knowledge_dir"].parent / "findings"
+        folder.mkdir(parents=True, exist_ok=True)
+        text = "\n".join(f"- {x} [codex:{SID} 2026-10-10 L8]" for x in lines)
+        (folder / f"codex_{SID}.md").write_text(
+            f"# Findings: codex:{SID} — Loader\n\n## RESULTS\n{text}\n", encoding="utf-8"
+        )
+
+    def shown(self, *args):
+        out = self.cli("find", *args)[1]
+        return out, [x.split("]  ", 1)[1] for x in out.split("\n") if "[RESULTS]" in x]
+
+    def test_find_ranks_findings_with_some_words_and_names_the_rest(self):
+        self.findings("Test alpha", "Test beta", "Test gamma", "Test zebra", "Test zebra harness")
+        out, shown = self.shown("test", "zebra", "harness", "quokka")
+        self.assertIn("No match for all of 'test zebra harness quokka'", out)
+        self.assertIn("== findings: 0 with every word, 5 with some", out)
+        self.assertTrue(shown[0].startswith("Test zebra harness"))
+        self.assertTrue(shown[0].endswith("[lacks: quokka]"))
+        self.assertTrue(shown[1].startswith("Test zebra ["))
+        # A rare word beats a common one.
+        self.assertTrue(self.shown("test", "gamma")[1][0].startswith("Test gamma"))
+
+    def test_find_ignores_word_endings_and_filler_and_shows_the_whole_finding(self):
+        long = "The deliverable was " + "very " * 60 + "late"
+        self.findings("Other", long)
+        out, shown = self.shown("what", "were", "the", "deliverables")
+        self.assertIn("== findings: 1 with every word, 0 with some", out)
+        self.assertEqual(shown, [f"{long} [codex:{SID} 2026-10-10 L8]"])
+
+    def test_find_without_any_match_still_says_so(self):
+        self.findings("Amber")
+        out = self.cli("find", "quokka")[1]
+        self.assertIn("No match for 'quokka' in the atlas.", out)
+        self.assertNotIn("findings", out)
 
     def test_file_without_claims_fails(self):
         self.file.write_text("I cannot help with that.", encoding="utf-8")
