@@ -126,7 +126,7 @@ researchatlas init                        # writes ~/.researchatlas/config.toml 
 $EDITOR ~/.researchatlas/config.toml      # transcript locations, project roots, data mounts
 researchatlas extract                     # condense + index matching sessions into work/
 researchatlas paths                       # verify harvested paths → work/<project>/paths.jsonl
-researchatlas find "dataset" "train"      # search (all words in one section / path / message)
+researchatlas find "dataset" "train"      # search (findings match any word, the rest all words)
 researchatlas state                       # optional working memory: current state and task handovers
 ```
 
@@ -155,6 +155,8 @@ repo's `AGENTS.md`:
 For <project> data locations and research history, read
 ~/.researchatlas/projects/<project>/knowledge/INDEX.md before guessing paths or asking the user.
 Search with: researchatlas find <words>
+Start with a few exact words. If that finds nothing useful, search again with related words added: logged findings
+match any of the words, the other groups need all of them.
 ```
 
 ### Copilot chats from a Windows PC (optional)

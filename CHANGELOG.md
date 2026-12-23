@@ -18,7 +18,7 @@ All notable changes to this project are documented here. The format follows
   and retrieval checks. Needs Python 3.14+ or the optional `zstandard` package. Compression alone does not reopen
   a review (D53).
 - `find` prints whole findings and also those with only some of the words, best first, naming the words they lack. The
-  other groups still need every word (D60).
+  other groups still need every word (D60). The agent instructions to copy now say when to add related words.
 - Google Antigravity source, including sessions run through T3 Code: `antigravity_data` in `[sources]`. Covers
   extraction, paths, `find`, `refresh` and reviews. `retrieve`, `instructions` and `tool-result` do not read it
   yet (D56).

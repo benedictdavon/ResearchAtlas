@@ -19,4 +19,6 @@ Task handovers are in `handovers/<task-id>.md`; open only the one you are assign
 Abbreviations: `<ABBR>` = <what it stands for> (see `config.toml`).
 Search: `researchatlas find <words>` and open the section before applying a decision
 (experimental: `researchatlas find --current <words>` lists only labelled current entries).
+Start with a few exact words. If that finds nothing useful, search again with related words added: logged findings
+match any of the words, the other groups need all of them.
 Check working state: `researchatlas state`.
