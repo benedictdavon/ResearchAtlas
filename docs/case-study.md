@@ -62,8 +62,8 @@ of 350. More evidence could help an agent, or distract it.
 - **B against A:** better on 2 tasks, worse on none (exact p = 0.5).
 - **Why:** in both tasks the old search never showed the correction. In one, the agent gave the outdated value as
   current. In the other, it said that nothing was recorded.
-- **C against B:** the same marks on every task. With one session per task, that shows only that no large effect appeared.
-  It does not show that the advice is useless, and the proposal stays open.
+- **C against B:** identical marks on these 11 tasks. That is not proof that the two are equivalent: one session per task
+  can only show that no large effect appeared here. The proposal stays open.
 
 ### 25% or 22% fewer tokens?
 
@@ -118,6 +118,8 @@ Reading the code for this test turned up two problems that matter more than two 
 
 A separate change addresses both. It was still under review when this was written. To check it, a test plants marker
 words in excluded sessions and runs the commands that print session data. It caught a third leak in the first fix.
+Independent reviews then found more: a missing index file switched the rule off, and the test itself had taken refused
+commands for clean ones. Each defect became a test before it was fixed.
 
 File checks now carry their time and read "last checked at …: existed". They describe that moment, never the present.
 

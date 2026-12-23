@@ -238,7 +238,7 @@ Two small tests, December 2026:
 
 The new search did better on 2 tasks and worse on none, which is **not statistically significant** (p = 0.5). The token
 ratio is the geometric mean over tasks. A third arm added search advice to the agent instructions, a proposal that is
-still open. It got the same marks, but one session per task cannot show a small effect. Every answer is published, and
+still open. It got identical marks on these tasks, which is not proof that it has no effect. Every answer is published, and
 `python -m evaluation.findings_downstream.results.verify` scores them again without a model.
 
 ## Scope
