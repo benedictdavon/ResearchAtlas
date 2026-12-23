@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_atlas import ROOT_DP, TempAtlasCase, cx_meta, cx_msg, dump_jsonl  # noqa: E402
 
 from atlaslib.cli import main  # noqa: E402
-from atlaslib.core import work_paths  # noqa: E402
+from atlaslib.core import read_jsonl, work_paths  # noqa: E402
 from atlaslib.provenance import DEPARTED  # noqa: E402
 
 ONE = "01a1619b-8270-7000-8000-000000000001"
@@ -54,7 +54,7 @@ class ProvenanceCase(TempAtlasCase):
         text = self.cfg_path.read_text(encoding="utf-8")
         keep = [x for x in text.split("\n") if not x.startswith(("exclude_ids", "exclude_cwd"))]
         at = keep.index("[project]") + 1
-        folders = ["/home/user/ResearchAtlas"] if cwd is None else [cwd]
+        folders = ["/home/user/ResearchAtlas"] if cwd is None else [cwd] if cwd else []
         quoted = [", ".join(f'"{x}"' for x in xs) for xs in (ids, folders)]
         keep[at:at] = [f"exclude_ids = [{quoted[0]}]", f"exclude_cwd = [{quoted[1]}]"]
         self.cfg_path.write_text("\n".join(keep), encoding="utf-8")
@@ -163,7 +163,7 @@ class ExclusionTests(ProvenanceCase):
         (work_paths(self.cfg)["work"] / DEPARTED).unlink()
         out = self.found()
         self.assertNotIn("is 69", out)
-        self.assertIn("note: 1 findings files are not searched until extract", out)
+        self.assertIn("note: 1 findings are not searched until the exclusion rules can be checked", out)
         self.assertIn("batch is 64", out)
         self.cli("extract")
         self.assertIn("is 69", self.found())
@@ -192,7 +192,63 @@ class ExclusionTests(ProvenanceCase):
         self.assertIn("knowledge/decisions.md:4\n", out)
         self.assertTrue((self.findings / f"codex_{ONE[:13]}.md").exists())
 
-    def test_a_failed_publication_keeps_the_record(self):
+    def record(self):
+        rows = read_jsonl(work_paths(self.cfg)["work"] / DEPARTED)
+        return {r["id"][:13]: (r["basis"], r["cwd"]) for r in rows}
+
+    def test_the_record_holds_no_unrelated_excluded_sessions(self):
+        """An excluded session of another project is not cited anywhere: no id, folder or parent of it is stored."""
+        other = "/home/user/secret_client/app"
+        self.session(CHILD, "2026-10-25", "unrelated", cwd=other)
+        self.rules(cwd="/home/user/secret_client")
+        self.cli("extract")
+        self.assertEqual(self.record(), {})
+        for path in work_paths(self.cfg)["work"].rglob("*"):
+            if path.is_file():
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("secret_client", text, path)
+                self.assertNotIn(CHILD, text, path)
+
+    def test_the_record_keeps_what_the_rules_need(self):
+        """Cited excluded sessions and their excluded ancestors stay, also when no earlier index knew them."""
+        private, grandchild = ROOT_DP + "/private", "01a1904c-2222-7000-8000-000000000004"
+        self.session(CHILD, "2026-10-25", "middle", cwd=private)
+        self.session(grandchild, "2026-10-26", "amber deep", parent_thread_id=CHILD)
+        self.finding(grandchild, "2026-10-26", "Amber deep is 70")
+        self.rules(cwd=private)
+        self.cli("extract")
+        self.assertEqual(self.record(), {grandchild[:13]: ("excluded", ROOT_DP), CHILD[:13]: ("excluded", private)})
+        for sid in (grandchild, CHILD):
+            self.raw[sid].unlink()
+        for _ in range(2):  # both transcripts are gone; only the record still links the finding to the folder
+            self.cli("extract")
+            self.assertEqual(set(self.record()), {grandchild[:13], CHILD[:13]})
+            self.assertNotIn("is 70", self.found())
+        for path in self.findings.glob(f"codex_{grandchild[:13]}*"):
+            path.unlink()
+        self.cli("extract")
+        self.assertEqual(self.record(), {})  # nothing kept cites them any more
+
+    def test_a_session_that_was_indexed_stays_on_record(self):
+        self.raw[ONE].unlink()
+        for path in self.findings.glob("*"):
+            path.unlink()
+        self.cli("extract")
+        self.assertEqual(self.record(), {ONE[:13]: ("indexed", ROOT_DP)})
+
+    def test_text_that_returns_later_waits_for_extract(self):
+        """A finding restored from a backup may cite an excluded session that left no trace."""
+        private = ROOT_DP + "/private"
+        self.session(CHILD, "2026-10-25", "amber sub", cwd=private)
+        self.rules(cwd=private)
+        self.cli("extract")
+        self.finding(CHILD, "2026-10-25", "Amber restored is 71")
+        for _ in range(2):  # unknown at first, then known to be excluded
+            self.assertNotIn("is 71", self.found())
+            self.cli("extract")
+        self.assertEqual(self.record(), {CHILD[:13]: ("excluded", private)})
+
+    def test_extract_twice_gives_the_same_record(self):
         self.rules(ids=[ONE[:13]])
         self.cli("extract")
         record = work_paths(self.cfg)["work"] / DEPARTED

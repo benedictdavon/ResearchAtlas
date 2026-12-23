@@ -50,10 +50,10 @@ class Lab:
         m = MARKERS
         say = "Always use snake_case names in Python code"
         self.orphan = self.codex(ORPHAN, f"{say} {m['orphan']}")
-        self.codex(ROOT, f"{say} {m['root']}. Data: {self.data.as_posix()}", tool=True)
+        self.codex(ROOT, f"{say} {m['root']}. Data: {self.data.as_posix()}", tool=MARKERS["tool"])
         self.codex(SUB, m["subagent"], parent_thread_id=ROOT)
         self.codex(FORK, m["fork"], forked_from_id=ROOT)
-        self.codex(KEEP, f"{say} keeper", cwd=self.project)
+        self.codex(KEEP, f"{say} keeper", cwd=self.project, tool="keepertool")
         self.claude(CLAUDE, f"{say} {m['claude']}")
         self.claude(CLAUDE, m["claude_subagent"], agent=AGENT)
         self.copilot(say)
@@ -111,7 +111,7 @@ new_path_min_sessions = 1
         path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
         return path
 
-    def codex(self, sid, text, tool=False, cwd=None, **meta):
+    def codex(self, sid, text, tool="", cwd=None, **meta):
         def item(kind, payload):
             return {"timestamp": STAMP, "type": kind, "payload": payload}
 
@@ -119,8 +119,8 @@ new_path_min_sessions = 1
         body = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": f"{WORD} {text}"}]}
         rows = [item("session_meta", {**head, **meta}), item("response_item", body)]
         if tool:
-            call = {"type": "function_call", "name": "exec_command", "call_id": f"call_{MARKERS['tool']}"}
-            command = json.dumps({"cmd": f"pytest tests/{MARKERS['tool']}.py", "workdir": str(self.cwd)})
+            call = {"type": "function_call", "name": "exec_command", "call_id": f"call_{tool}"}
+            command = json.dumps({"cmd": f"pytest tests/{tool}.py", "workdir": str(cwd or self.cwd)})
             rows.append(item("response_item", {**call, "arguments": command}))
             output = {"type": "function_call_output", "call_id": call["call_id"], "output": f"1 failed {WORD}"}
             rows.append(item("response_item", output))
@@ -176,11 +176,19 @@ new_path_min_sessions = 1
         path.write_text(f"{head}- The {WORD} is {marker} | {cite}\n", encoding="utf-8")
         return path
 
-    def run(self, *argv, engine=None):
+    def call(self, *argv, engine=None):
+        """(exit code, output) of one command."""
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
         argv = [sys.executable, "-B", "-m", "atlaslib", "--config", str(self.home / "config.toml"), *argv]
         proc = subprocess.run(argv, cwd=engine or ENGINE, env=env, capture_output=True, timeout=120)
-        return (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        return proc.returncode, (proc.stdout + proc.stderr).decode("utf-8", "replace")
+
+    def run(self, *argv, engine=None):
+        """Output of a command that must succeed."""
+        code, text = self.call(*argv, engine=engine)
+        if code or "Traceback" in text:
+            raise AssertionError(f"{' '.join(argv)}: exit {code}: {text[-600:]}")
+        return text
 
     def queries(self):
         """Every read-only command that can print something about a session."""
@@ -195,7 +203,8 @@ new_path_min_sessions = 1
         yield from (("instructions",), ("instructions", "--standing"), ("state",))
         yield from (("observations", "read"), ("observations", "search", WORD, "failed"))
         yield from (("retrieve", WORD), ("retrieve", "--include-tools", WORD, "failed"))
-        yield ("tool-result", "--call-id", f"call_{MARKERS['tool']}")
+        yield from (("tool-result", "--call-id", f"call_{name}") for name in (MARKERS["tool"], "keepertool"))
+        yield ("read", f"codex:{KEEP[:13]}")
 
     def writers(self):
         yield from (("paths", "--no-verify"), ("paths",), ("extract",), ("refresh",), ("observations", "update"))
@@ -209,19 +218,41 @@ new_path_min_sessions = 1
         shutil.rmtree(self.home / "work")
         shutil.copytree(self.home.parent / "saved", self.home / "work")
 
-    def leaks(self, commands):
-        """{command: markers it printed}. The tool-result query contains its own marker, so that one is not counted."""
+    def refusal(self, argv, phase):
+        """Words of the documented refusal of a command, or None when it must succeed. A crash is neither.
+
+        phase "open": nothing is excluded. "ruled": rules were just added. "refreshed": rules, then refresh."""
+        if argv[0] == "read" and not argv[1].endswith(KEEP[:13]):
+            if argv[1].endswith(ORPHAN[:13]) or phase == "refreshed":
+                return "no indexed session"
+            return "is excluded by the configuration" if phase == "ruled" else None
+        if argv[0] == "tool-result" and MARKERS["tool"] in argv[2] and phase != "open":
+            return "no matching action/result pair"
+        if phase == "ruled" and argv[0] in ("instructions", "retrieve"):
+            return "stale or incompatible index"
+        if phase == "ruled" and argv[0] == "paths":
+            return "run extract before paths"
+        return None
+
+    def sweep(self, commands, phase):
+        """Run each command once from the same state. Returns ({command: markers it printed}, [commands that did not end
+        as documented], {commands that showed the session that nothing excludes})."""
         self.save()
-        out = {}
+        leaks, wrong, kept = {}, [], set()
         for argv in commands:
             self.restore()
-            text, asked = self.run(*argv).lower(), " ".join(argv).lower()
-            found = sorted(name for name, marker in MARKERS.items() if marker in text and marker not in asked)
-            if argv[0] == "tool-result" and "1 failed" in text:
+            name, refusal = " ".join(argv), self.refusal(argv, phase)
+            code, text = self.call(*argv)
+            if "Traceback" in text or (bool(code) if refusal is None else not code or refusal not in text):
+                wrong.append(f"{name}: exit {code}, expected {refusal or 'success'}: {text[-200:]}")
+            found = sorted(k for k, m in MARKERS.items() if m in text.lower() and m not in name.lower())
+            if argv[0] == "tool-result" and MARKERS["tool"] in name and "1 failed" in text:
                 found.append("tool output")
             if found:
-                out[" ".join(argv)] = found
-        return out
+                leaks[name] = found
+            if "keeper" in text or KEEP in text:
+                kept.add(name)
+        return leaks, wrong, kept
 
 
 class SweepTests(unittest.TestCase):
@@ -233,21 +264,39 @@ class SweepTests(unittest.TestCase):
         return Lab(Path(folder.name).resolve(), **kw)
 
     def sweep(self, lab, **rules):
-        before = lab.leaks(lab.queries())
+        """The leaks are compared first, so that a run against older code fails on what it shows."""
+        queries, writers = list(lab.queries()), list(lab.writers())
+        before, wrong, visible = lab.sweep([*queries, *writers], "open")
         shown = {name for names in before.values() for name in names}
         self.assertEqual(shown, {*MARKERS, "tool output"})  # the sweep can see every marker while nothing is excluded
+        self.assertEqual(wrong, [])
+        # These prove something below: without a rule each of them prints excluded text. The others never do.
+        silent = {" ".join(q) for q in (*queries, *writers)} - set(before)
+        expected = {f"find --current {WORD}", "state", "extract", "observations update"}
+        expected |= {f"read codex:{x[:13]}" for x in (KEEP, ORPHAN)} | {"tool-result --call-id call_keepertool"}
+        self.assertEqual(silent, expected)
+        self.assertGreaterEqual(len(visible), 12)
+
+        lab.restore()
         lab.rules(**rules)
-        self.assertEqual(lab.leaks(lab.queries()), {}, "right after the rule was added")
-        self.assertEqual(lab.leaks(lab.writers()), {}, "commands that update the atlas, each run first")
+        leaks, wrong, kept = lab.sweep([*queries, *writers], "ruled")
+        self.assertEqual(leaks, {}, "right after the rule was added")
+        self.assertEqual(wrong, [])
+        refused = {" ".join(q) for q in queries if lab.refusal(q, "ruled")}
+        self.assertEqual(visible - kept, visible & refused)  # allowed content stays, except in a documented refusal
+
         lab.restore()
         lab.run("refresh")
         lab.run("observations", "update")
-        self.assertEqual(lab.leaks([*lab.queries(), *lab.writers()]), {}, "after refresh")
-        self.assertIn("keeper", lab.run("find", WORD))
-        kept = [p for p in (lab.home / "work").rglob("*") if p.is_file()]
-        text = {p.name: p.read_text(encoding="utf-8", errors="replace").lower() for p in kept}
-        stored = {n: [k for k, m in MARKERS.items() if m in t] for n, t in text.items()}
-        self.assertEqual({n: k for n, k in stored.items() if k}, {}, "generated files")
+        leaks, wrong, kept = lab.sweep([*queries, *writers], "refreshed")
+        self.assertEqual(leaks, {}, "after refresh")
+        self.assertEqual(wrong, [])
+        self.assertEqual(kept, visible)
+        lab.restore()
+        work = lab.home / "work"
+        text = {p.relative_to(work).as_posix(): p.read_bytes().lower() for p in work.rglob("*") if p.is_file()}
+        self.assertGreater(len(text), 5)
+        self.assertEqual({n: k for n, t in text.items() for k, m in MARKERS.items() if m.encode() in t}, {})
 
     def test_id_rules(self):
         self.sweep(self.lab(), ids=EVERY_RULE)
@@ -256,26 +305,31 @@ class SweepTests(unittest.TestCase):
         lab = self.lab(private=True)
         self.sweep(lab, folders=[lab.cwd])
 
+    def found(self, lab, *option):
+        """Markers in the findings and sessions that one search shows, without the shared path and tool."""
+        text = lab.run("find", "--limit", "50", *option, WORD)
+        self.assertIn("keeper", text)
+        return {name for name, marker in MARKERS.items() if marker in text} - {"path", "tool"}
+
     def test_each_copilot_and_antigravity_session_on_its_own(self):
         """One rule hides exactly its own session, and for Antigravity the subagent with it. All others stay visible."""
         lab = self.lab()
-        searches = [("find", "--limit", "50", WORD), ("find", "--limit", "50", "--ranked", WORD)]
-        reads = {marker: ("read", f"{source}:{sid[:8]}") for marker, (source, sid) in OTHERS.items()}
         everything = {name for name in MARKERS if name not in ("path", "tool")}
+        reads = {marker: ("read", f"{source}:{sid[:8]}") for marker, (source, sid) in OTHERS.items()}
         for marker, (_, sid) in OTHERS.items():
             gone = {"antigravity", "antigravity_subagent"} if marker == "antigravity" else {marker}
             with self.subTest(marker):
                 lab.rules()
                 lab.run("refresh")
-                self.assertEqual(set(lab.leaks(searches)[" ".join(searches[0])]), everything)
+                self.assertEqual(self.found(lab), everything)
                 self.assertIn(MARKERS[marker], lab.run(*reads[marker]))
                 lab.rules(ids=[sid[:8]])
-                for when in ("before refresh", "after refresh"):
-                    for names in lab.leaks(searches).values():
-                        self.assertEqual(set(names) - {"path"}, everything - gone, when)
-                    self.assertEqual(len(lab.leaks(searches)), len(searches), when)
+                for refusal in ("is excluded by the configuration", "no indexed session"):  # before and after refresh
+                    for option in ((), ("--ranked",)):
+                        self.assertEqual(self.found(lab, *option), everything - gone, refusal)
                     for name in gone:
-                        self.assertNotIn(MARKERS[name], lab.run(*reads[name]), when)
+                        code, text = lab.call(*reads[name])
+                        self.assertEqual((code, MARKERS[name] in text, refusal in text), (1, False, True), text)
                     report = lab.run("refresh")
                 for name in gone:
                     source, other = OTHERS[name]
@@ -286,11 +340,10 @@ class SweepTests(unittest.TestCase):
         shutil.rmtree(lab.home / "copilot/state" / COPILOT_AGENT)
         shutil.rmtree(lab.home / "gravity/cli/brain" / GRAVITY)
         lab.run("refresh")
-        search = ("find", "--limit", "50", WORD)
-        self.assertLessEqual({"copilot_agent", "antigravity"}, set(lab.leaks([search])[" ".join(search)]))
+        self.assertLessEqual({"copilot_agent", "antigravity"}, self.found(lab))
         lab.rules(folders=[lab.cwd])
         for _ in range(2):  # at once, and after refresh
-            self.assertEqual(lab.leaks([search]), {})
+            self.assertEqual(self.found(lab), set())
             lab.run("refresh")
 
     def curated(self, lab):
@@ -350,7 +403,7 @@ class SweepTests(unittest.TestCase):
         record.unlink()  # as an earlier version left it
         lab.rules(ids=[ROOT[:13]], folders=[lab.cwd])
         waiting = lab.run("find", "--limit", "50", WORD)
-        self.assertIn("not searched until extract", waiting)
+        self.assertIn("are not searched until the exclusion rules can be checked", waiting)
         self.assertNotIn(MARKERS["orphan"], waiting)
         lab.run("extract")
         after = lab.run("find", "--limit", "50", WORD)
@@ -383,7 +436,7 @@ class StaleStatusTests(unittest.TestCase):
             lab.data.unlink()
             for when, state in (("before refresh", "existed"), ("after refresh", "missing")):
                 shown = 0
-                for argv in lab.queries():
+                for argv in (q for q in lab.queries() if not lab.refusal(q, "open")):
                     for line in lab.run(*argv).replace("\\", "/").split("\n"):
                         if name in line and ("paths: " in line or "status=" in line):
                             shown += 1

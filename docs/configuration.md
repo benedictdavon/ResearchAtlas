@@ -145,8 +145,11 @@ Excluding hides a session from the commands. **It is not a deletion and not a pr
 | Findings files in `projects/<project>/findings/` | **Stay on disk.** Any agent that can open the folder can read them |
 | Knowledge pages, `CURRENT_STATE.md`, handovers and facts that cite the session | **Still shown** by `find`, `retrieve`, `state` and `facts query`, and readable on disk |
 | Notes that use the session without citing it | **Still shown, and not listed.** Nothing marks where they came from |
-| Findings of a session that left the index before `departed.jsonl` existed | A rule for its own id works. A folder rule, or a rule for its parent, does not: its folder and parent were never recorded |
+| Findings of a session that left the index before `departed.jsonl` existed, or whose record was lost | A rule for its own id works. A folder rule, or a rule for its parent, does not: its folder and parent are unknown |
 | Provider transcripts, saved `refresh` reports, Git history, backups | Not touched |
+
+If the session index is missing or damaged while a rule is active, `find` does not search sessions or stored paths, and says
+so. Run `refresh` to rebuild it.
 
 To remove the content:
 

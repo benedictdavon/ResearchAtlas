@@ -827,12 +827,20 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   configuration at every search, so a new rule works before the next `extract`; until then stored paths are not
   searched, `read` refuses the session, and `paths` asks for `extract` first.
 - **Record:** the index forgets the folder and parent of a session that leaves it. `extract` therefore keeps
-  `departed.jsonl` in the work folder: source, ids, folder and parent of every session that is excluded or no longer
-  indexed, and no text. A rule added after the transcript was deleted still applies.
+  `departed.jsonl` in the work folder: source, ids, folder and parent, and no text. It holds (1) sessions that were
+  indexed once, so that a rule added after the transcript was deleted still applies; (2) excluded sessions that findings,
+  knowledge pages, handovers or facts cite, and their excluded ancestors, because a rule may name only the ancestor;
+  and (3) cited sessions without a known transcript. Other excluded sessions, such as those of unrelated projects,
+  leave no trace. Rows of kinds 2 and 3 go when nothing cites them.
 - **Not hidden:** a session whose transcript was deleted. Providers delete old logs, and the finding is then the only
   record. Hiding everything that is not indexed was rejected for this reason.
-- **When it cannot be told:** without that file (a work folder from an earlier version) a finding of an unindexed session
-  is held back, with a note, until `extract` has run.
+- **When it cannot be told:** an active rule hides what it cannot judge. Without a sound session index, `find` searches no
+  sessions and no stored paths, and `paths`, `read` and `check-claims` refuse. A finding that cites a session without
+  any record is held back. Each case says so and names `refresh` as the way out. With no rule there is nothing to hide,
+  so a hand-built folder without an index works as before.
+- **Interruption:** `departed.jsonl` is installed together with the index. After a crash both are rolled back by the next
+  command that writes. **Run `extract` or `refresh` with this version before going back to an older one**: older code does
+  not know the file in the journal, stops, and changes nothing.
 - **Nothing is moved or deleted.** `refresh` lists the findings files, and the lines in findings, knowledge pages,
   handovers and facts, that come from or cite an excluded session.
 - **Still reachable** (each has a test in `tests/test_exclusion_sweep.py`):
@@ -841,8 +849,8 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   - *Curated notes.* Knowledge pages (`find`, `retrieve`), `CURRENT_STATE.md` (`state`), handovers and facts
     (`facts query`, `retrieve`) that cite an excluded session are still shown. They were written from several sources, and leaving out single lines
     could change what the rest says. Text that names no session is not even listed.
-  - *Legacy orphans.* A session that left the index before the first `extract` of this version has no recorded folder
-    or parent. A rule for its own id applies; a folder rule, or a rule for its parent, does not. Its findings are
+  - *Legacy orphans.* A session that left the index before the first `extract` of this version, or whose record was lost
+    with the work folder, has no known folder or parent. A rule for its own id applies; a folder rule, or a rule for its parent, does not. Its findings are
     shown as `source no longer indexed`.
 - **Never covered:** the provider's own transcripts, saved `refresh` reports, Git history, backups and other tools.
 - **Checked** by a black-box sweep over the commands that print session data (`tests/test_exclusion_sweep.py`), with
@@ -854,14 +862,18 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   of the check, and `?unchecked` when there was none. `find` prints the newest dated check in words, `[last checked
   <time>: existed]`, and never that a path exists. Undated marks of older files are shown as `[unchecked]`. Results from
   `paths.jsonl` carry `checked=<time>`.
-- **Three states:** `missing` was looked for and not there; `unreachable` could not be looked at (time limit, mount, access,
-  a path of another system); `unchecked` was never looked at. If one of several possible places could not be looked at,
-  the path is `unreachable`, not `missing`.
+- **States:** `missing` was looked for and not there; `unreachable` could not be looked at (time limit, access error, a
+  path of another system); `unchecked` was never looked at. A relative path may lie in several folders. It existed if
+  it was seen in one of them, `unreachable` if one could not be looked at since, and `missing` only when all of them were
+  looked at after the last sighting. Otherwise the last sighting is shown with `later checks incomplete`. A relative
+  path that was never seen is `not found`, because it may belong to some other folder.
+- **`missing` is not proof of deletion.** The check asks the file system. A drive or share that is not mounted usually
+  looks like an empty or absent folder, and its files are then reported `missing`, not `unreachable`.
 - **`refresh`** checks the paths of findings as well and stores the results in `finding_paths.jsonl` in the work folder. It
   lists those that were there and are not any more, once; findings are a record, so old losses are only counted. No
   findings file is edited.
 - **Source state:** a finding whose session is stale or no longer indexed is labelled and kept.
-- **Ties** in the ranking use the date of the citation. The latest date anywhere in the text used to count, so a planned
-  date in the future won.
+- **Ties** in the ranking use the newest valid date inside a session citation, `[codex:<id> <date> ...]`. Findings without
+  one come last. The latest date anywhere in the text used to count, so a planned date in the future won.
 - **Unchanged:** which findings match and how they are scored. Whether a correction should rank above what it replaces
   is a separate question.

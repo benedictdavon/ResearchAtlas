@@ -49,7 +49,7 @@ class MarkTests(unittest.TestCase):
 
         gone, there, failed = ("missing", NEW), ("exists", NEW), ("unreachable", NEW)
         self.assertEqual(check({"/p/a.py": gone, "/p/sub/a.py": there}), there)
-        self.assertIsNone(check({"/p/a.py": gone, "/p/sub/a.py": gone}))  # maybe relative to another folder
+        self.assertEqual(check({"/p/a.py": gone, "/p/sub/a.py": gone})[0], "not found")  # maybe in another folder
         self.assertEqual(check({"/p/a.py": gone, "/p/sub/a.py": gone}, "✓existed", OLD), gone)
         self.assertEqual(check({"/p/a.py": gone, "/p/sub/a.py": failed}, "✓existed", OLD), failed)
         self.assertEqual(check({}, "✓existed", OLD), ("exists", OLD))
@@ -114,7 +114,9 @@ class FreshnessTests(ProvenanceCase):
         path = self.log("data.csv", "other.csv")
         self.assertIn("`data.csv` ✓existed", path.read_text(encoding="utf-8"))
         self.assertIn("Paths in findings: 2; exists 1, not found (relative) 1", self.report())
-        self.assertRegex(self.found(), r"`data.csv` \[last checked [^\]]+: existed\]; `other.csv` \[unchecked\]")
+        self.assertRegex(
+            self.found(), r"`data.csv` \[last checked [^\]]+: existed\]; `other.csv` \[last checked [^\]]+: not found\]"
+        )
         self.data.unlink()
         self.assertIn(f"  missing  {self.proj.as_posix()}/data.csv  <- ", self.report().replace("\\", "/"))
         self.assertRegex(self.found(), r"`data.csv` \[last checked [^\]]+: missing\]")

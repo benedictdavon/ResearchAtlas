@@ -13,7 +13,7 @@ from pathlib import Path
 
 from atlaslib import path_text, publication
 from atlaslib.core import ProjectMatcher, _iso, collapse_ws, path_regex, read_jsonl, under, work_paths, write_jsonl
-from atlaslib.provenance import DEPARTED, departed_rows, excluded_sessions
+from atlaslib.provenance import DEPARTED, cited_sessions, departed_rows, excluded_sessions, read_rows
 from atlaslib.sources import SOURCES
 from atlaslib.transcript_io import open_transcript, plain_name
 
@@ -394,9 +394,8 @@ def extract_staged(cfg, args, wp, stage):
     prior_candidates = prev | {new: prev[old] for old, new in legacy_keys.items()}
     ctx["prev"] = prior_candidates
     # Sessions seen before: the last index, and those that have left it (D61).
-    left = wp["work"] / DEPARTED
-    known = [*(read_jsonl(left) if left.exists() else ()), *prev.values()]
-    sel = select_candidates(cands, cfg, known)
+    left, _ = read_rows(wp["work"] / DEPARTED)
+    sel = select_candidates(cands, cfg, [*left, *prev.values()])
     for mod in SOURCES.values():
         mod.prepare(cfg, ctx)
     needles = mention_needles(cfg)
@@ -493,7 +492,9 @@ def extract_staged(cfg, args, wp, stage):
             kept += 1
 
     # Remember sessions that are excluded or left the index, so their findings can be told apart later (D61).
-    write_jsonl(stage / DEPARTED, departed_rows(known, cands, {(r["source"], r["id"]) for r in rows}))
+    indexed = {(r["source"], r["id"]): r["short_id"] for r in rows}
+    cited = cited_sessions(cfg["project"]["knowledge_dir"])
+    write_jsonl(stage / DEPARTED, departed_rows(prev.values(), left, cands, indexed, cited))
 
     # Publish the index, changed pairs and removals in one recoverable operation.
     rows.sort(key=lambda r: (r["start"] or "", r["source"], r["id"]))

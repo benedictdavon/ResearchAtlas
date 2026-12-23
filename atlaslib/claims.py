@@ -3,6 +3,7 @@
 It does by script what the extraction prompt used to ask of the model, one lookup per path (D59).
 """
 
+import datetime
 import os
 import re
 import sys
@@ -21,6 +22,8 @@ MARKED_RE = re.compile(
     r"`([^`]+)`(?:\s*(✓exist(?:s|ed)|✗missing|\?(?:unreachable|unchecked|not-indexed|not-absolute|unverified|error))\b"
     rf"(?: ({TIME}))?)?"
 )
+# A citation as the formats write it, `[codex:<id> <date> L8]`; not a session or date that the text mentions.
+CITED_SPAN_RE = re.compile(r"\[(?:codex|claude|copilot|antigravity):[\w.-]+ (\d{4}-\d\d-\d\d)\b[^\]\n]*\]")
 CITATION_RE = re.compile(r"\b(codex|claude|copilot|antigravity):([\w.-]+) (\d{4}-\d\d-\d\d)\b(?: L(\d+))?")
 # Shapes of real credentials. A findings file is kept and read by many agents, so a value must not enter it.
 SECRET_RE = re.compile(
@@ -45,22 +48,45 @@ def stored_checks(cfg):
     return out
 
 
+def resolve(statuses):
+    """One status for a relative path from those of every folder it may lie in; None: that folder was not looked at.
+    Found anywhere counts. It is "missing" only when every folder was looked at."""
+    found = set(statuses)
+    if "exists" in found:
+        return "exists"
+    if "unreachable" in found:
+        return "unreachable"
+    return "missing" if found == {"missing"} else None
+
+
 def last_check(path, written, when, known, folders=()):
-    """(status, time) of the newest dated check of one path in a finding, or None when there is none. `written`, `when`:
-    the mark behind it. A relative path existed if it existed in one of `folders`. It is missing only if it was there
-    before (else it may belong to another folder) and every folder could be looked at."""
+    """(status, time) of what the dated checks say about one path in a finding, or None when there is none. `written`,
+    `when`: the mark behind it. For a relative path, `folders` are the places where it may lie:
+
+    exists       it was seen: the newest sighting, by a stored check or by the mark
+    unreachable  since then, one of the places could not be looked at
+    missing      since then, every place was looked at. The time is that of the oldest of these looks
+    not found    the same for a path that was never seen; it may be relative to some other folder
+    incomplete   since then, only some places were looked at. The time is the last sighting, or None"""
     own = next((status for status, mark in MARKS.items() if written and mark[:6] == written[:6]), None)
     dated = [(own, when)] if own and when else []
     if path_text.flavor(path) is not None:
         # The stored check comes first: it wins when both carry the same second.
         dated = [*([known[key]] if (key := path_text.key(path)) in known else []), *dated]
         return max(dated, key=lambda c: c[1]) if dated else None
-    seen = [known[key] for f in folders if (key := path_text.key(f"{f}/{path}")) in known]
-    if there := [c for c in seen if c[0] == "exists"]:
-        return max(there, key=lambda c: c[1])
-    if own == "exists" and seen:
-        failed = [c for c in seen if c[0] == "unreachable"]
-        return max((failed or seen) + dated, key=lambda c: c[1])
+    checks = [known.get(key) for key in dict.fromkeys(path_text.key(f"{f}/{path}") for f in folders)]
+    sighted = [c for c in dated if c[0] == "exists"]
+    if stored := [c for c in checks if c and c[0] == "exists"]:
+        return max(stored + sighted, key=lambda c: c[1])
+    since = sighted[0][1] if sighted else ""
+    later = [c if c and c[1] >= since else None for c in checks]  # an older look cannot refute a newer sighting
+    status = resolve(c and c[0] for c in later)
+    if status == "unreachable":
+        return max((c for c in later if c and c[0] == status), key=lambda c: c[1])
+    if status == "missing":
+        return "missing" if own == "exists" else "not found", min(c[1] for c in later)
+    if any(later):
+        return "incomplete", since or None
     return dated[0] if dated else None
 
 
@@ -84,11 +110,13 @@ def mark_paths(line, known, counts, folders=()):
 
 def dated_paths(line, known, folders=()):
     """The finding as `find` shows it: every path with its newest dated check in words, never as a present fact."""
-    words = {"exists": "existed", "missing": "missing", "unreachable": "unreachable"}
+    words = {"exists": "existed", "not found": "not found", "incomplete": "existed; later checks incomplete"}
 
     def status(match):
         found = last_check(match.group(1).strip(), match.group(2), match.group(3), known, folders)
-        shown = f"last checked {found[1]}: {words[found[0]]}" if found else "unchecked"
+        shown = "unchecked" if not found else "check incomplete"
+        if found and found[1]:
+            shown = f"last checked {found[1]}: {words.get(found[0], found[0])}"
         return f"`{match.group(1)}` [{shown}]"
 
     return PATHS_FIELD_RE.sub(lambda m: MARKED_RE.sub(status, m.group(0)), line)
@@ -102,6 +130,19 @@ def claim_folders(cfg, line, sessions):
     folder = (hits[0].get("cwd") if len(hits) == 1 else None) or ""
     inside = [r for r in map(str, cfg["project"].get("roots", [])) if folder and path_text.under(r, [folder])]
     return [folder, *inside] if folder else []
+
+
+def citation_date(line):
+    """Newest date of the session citations on one line, or "" without a valid one."""
+    found = CITED_SPAN_RE.findall(line)
+    return max((d for d in found if _is_date(d)), default="")
+
+
+def _is_date(text):
+    try:
+        return bool(datetime.date.fromisoformat(text))
+    except ValueError:
+        return False
 
 
 def cited_sessions(source, sid, sessions):
@@ -132,6 +173,8 @@ def cmd_check_claims(cfg, args):
     target = Path(args.file)
     text = target.read_text(encoding="utf-8")
     sources = Sources(cfg)
+    if not work_paths(cfg)["sessions_index"].exists() or sources.blind:
+        raise ValueError("the session index is missing or damaged; run refresh first")
     sessions = [r for r in sources.index if (r["source"], r["id"]) not in sources.excluded]
     if not work_paths(cfg)["paths"].exists():
         raise ValueError(f"{work_paths(cfg)['paths']} missing; run refresh first")

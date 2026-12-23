@@ -20,8 +20,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from atlaslib.claims import CITATION_RE as SOURCE_RE
-from atlaslib.claims import claim_folders, dated_paths, stored_checks
+from atlaslib.claims import citation_date, claim_folders, dated_paths, stored_checks
 from atlaslib.core import read_jsonl, work_paths
 from atlaslib.provenance import Sources
 
@@ -124,16 +123,23 @@ HIDDEN = {"excluded", "unknown"}  # states of a cited session whose findings are
 
 
 def unchecked_findings(folder, sources):
-    """Findings files held back only because the exclusion rules cannot be applied to them yet."""
-    files = folder.glob("*.md") if folder.is_dir() and not sources.checkable else []
-    return sum(sources.file_state(md.name) == "unknown" for md in files)
+    """Number of findings held back only because the exclusion rules cannot be applied to them yet."""
+    count = 0
+    for md in folder.glob("*.md") if folder.is_dir() and not sources.sure else []:
+        whole = sources.file_state(md.name)
+        lines = md.read_text(encoding="utf-8", errors="replace").splitlines() if whole != "excluded" else []
+        for line in lines:
+            if line.startswith("- ") and "[" in line:
+                states = sources.line_states(line) | {whole}
+                count += "unknown" in states and "excluded" not in states
+    return count
 
 
 def find_findings(folder, words, home, sources=None):
     """Logged findings that contain any of the words, best first: (rank key, file label, line, heading, text, words it
     lacks). A finding is one or two sentences, so asking for every word hides most answers (D60). Each word counts by
-    how rare it is among the findings; ties go to the newest citation. A word in the session title is not lacking.
-    With `sources`, findings of excluded sessions are left out before anything is counted (D61)."""
+    how rare it is among the findings; ties go to the newest citation, undated ones last. A word in the session title is
+    not lacking. With `sources`, findings of excluded sessions are left out before anything is counted (D61)."""
     words = list(dict.fromkeys(words))
     stems = {w: stem(w) for w in words if w not in STOPWORDS} or {w: w for w in words}
     rows = []
@@ -156,8 +162,8 @@ def find_findings(folder, words, home, sources=None):
         if own:
             in_title = {w for w, s in stems.items() if w not in own and s in title}
             score = sum(idf[w] for w in stems if w in own) + TITLE_CREDIT * sum(idf[w] for w in stems if w in in_title)
-            date = max((c[2] for c in SOURCE_RE.findall(line)), default="")  # not a date that the text mentions
-            key = (-round(score, 6), [-ord(c) for c in date], md.name, n)
+            date = citation_date(line)
+            key = (-round(score, 6), not date, [-ord(c) for c in date], md.name, n)
             lacks = [w for w in stems if w not in own | in_title]
             hits.append((key, os.path.relpath(md, home), n, heading, line, lacks))
     hits.sort(key=lambda h: h[0])
@@ -428,16 +434,23 @@ def cmd_find(cfg, args):
     know = rank_knowledge(kdir, words, cfg["home"], stats) if ranked else find_knowledge(kdir, words, cfg["home"])
     sources, folder = Sources(cfg), findings_dir(cfg)
     hidden = sources.hidden_files()
-    if sources.newly_excluded:
+    if sources.blind:
+        print(
+            "note: the session index is missing or damaged, so the exclusion rules cannot be applied. Sessions and "
+            "stored paths are not searched; run refresh."
+        )
+    elif sources.newly_excluded:
         print("note: the exclusion rules changed after the last extract; run refresh. Stored paths are not searched.")
     if held := unchecked_findings(folder, sources):
-        print(f"note: {held} findings files are not searched until extract has checked the exclusion rules for them.")
+        print(f"note: {held} findings are not searched until the exclusion rules can be checked; run refresh.")
     # A successful paths rebuild clears this marker. Do not surface old paths during recovery, or paths that may come
     # from a session excluded since.
-    current = not (wp["work"] / ".paths-dirty").exists() and not sources.newly_excluded
+    current = not ((wp["work"] / ".paths-dirty").exists() or sources.newly_excluded or sources.blind)
     paths_file = wp["paths"] if current else None
     paths = find_paths(paths_file, words) if paths_file else []
-    if legacy:
+    if sources.blind:
+        sess = []
+    elif legacy:
         sess = find_sessions(wp["sessions_dir"], words, cfg["home"], hidden)
     else:
         sess = search_sessions(

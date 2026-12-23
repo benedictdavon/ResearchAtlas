@@ -30,9 +30,12 @@ All notable changes to this project are documented here. The format follows
   and knowledge pages, state, handovers and facts that cite an excluded session are still shown. `refresh` lists them
   (D61, [what excluding a session does](docs/configuration.md#what-excluding-a-session-does)).
 - Path statuses in findings carry the time of the check, and `find` shows them as past checks, never as existing now.
-  `missing`, `unreachable` and `unchecked` are separate, and `refresh` checks the paths of findings too (D61).
+  `missing`, `unreachable` and `unchecked` are separate, and `refresh` checks the paths of findings too. A relative path
+  counts as missing only when every folder it may lie in was looked at (D61).
 - `find` labels findings whose session is stale or no longer indexed, and breaks ties by the citation date instead of any
   date in the text (D61).
+- With an exclusion rule active and the session index missing or damaged, `find` no longer searches sessions and stored
+  paths, and `paths` refuses, instead of ignoring the rule (D61).
 - Prompts that T3 Code writes itself (delegated-task results, pull request updates, restart notices) no longer
   count as the user's, in Claude, Codex and Antigravity sessions (D57).
 - Keep prompts typed in T3 Code for Claude sessions, as `USER (via T3)`; they were dropped, with their titles and

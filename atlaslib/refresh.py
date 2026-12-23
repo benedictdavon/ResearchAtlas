@@ -12,11 +12,11 @@ import time
 from collections import Counter
 
 from atlaslib import path_text
-from atlaslib.claims import FINDING_PATHS, MARKED_RE, PATHS_FIELD_RE, claim_folders, stored_checks
+from atlaslib.claims import FINDING_PATHS, MARKED_RE, PATHS_FIELD_RE, claim_folders, resolve, stored_checks
 from atlaslib.core import read_jsonl, work_paths, write_jsonl
 from atlaslib.extract import cmd_extract
 from atlaslib.paths import _paths_now_iso, cmd_paths, verify_paths
-from atlaslib.provenance import Sources
+from atlaslib.provenance import Sources, kept_text
 from atlaslib.review import condensed_file, load_ledger, pending_sessions, save_read_marks, session_key
 
 CITE_SPAN_RE = re.compile(r"`([^`\n]+)`")  # inline code spans in knowledge/*.md
@@ -97,27 +97,20 @@ def cited_paths(cfg):
 def excluded_mentions(cfg, sources):
     """`file` or `file:line` in findings/ and knowledge/, with handovers and facts, that come from, or cite, an excluded
     session (D61). Text that names no session cannot be found this way."""
-    knowledge = cfg["project"]["knowledge_dir"]
     out = []
-    for folder, pattern in (
-        (knowledge.parent / "findings", "*.md"),
-        (knowledge, "*.md"),
-        (knowledge / "handovers", "*.md"),
-        (knowledge, "temporal-facts.jsonl"),
-    ):
-        for md in sorted(folder.glob(pattern)) if folder.is_dir() else []:
-            name = os.path.relpath(md, cfg["home"])
-            if folder.name == "findings" and sources.file_state(md.name) == "excluded":
-                out.append(name)
-                continue
-            lines = md.read_text(encoding="utf-8", errors="replace").split("\n")
-            out += [f"{name}:{n}" for n, line in enumerate(lines, 1) if "excluded" in sources.line_states(line)]
+    for path, by_session in kept_text(cfg["project"]["knowledge_dir"]):
+        name = os.path.relpath(path, cfg["home"])
+        if by_session and sources.file_state(path.name) == "excluded":
+            out.append(name)
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        out += [f"{name}:{n}" for n, line in enumerate(lines, 1) if "excluded" in sources.line_states(line)]
     return out
 
 
 def finding_paths(cfg, sources):
-    """[(paths it may mean, it was seen when logged, `file:line`)] for each path in a finding's `paths:` field, without
-    the findings of excluded sessions."""
+    """[((it is relative, *paths it may mean), it was seen when logged, `file:line`)] for each path in a finding's
+    `paths:` field, without the findings of excluded sessions."""
     folder, out = cfg["project"]["knowledge_dir"].parent / "findings", []
     for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         if sources.file_state(md.name) in ("excluded", "unknown"):
@@ -128,11 +121,12 @@ def finding_paths(cfg, sources):
                 continue
             for path, mark, _ in MARKED_RE.findall(field.group(0)):
                 path = path.strip()
-                full = [path]
-                if path_text.flavor(path) is None:
-                    full = [f"{f.rstrip('/')}/{path}" for f in claim_folders(cfg, line, sources.rows)]
+                full, relative = [path], path_text.flavor(path) is None
+                if relative:
+                    folders = dict.fromkeys(f.rstrip("/") for f in claim_folders(cfg, line, sources.rows))
+                    full = [f"{f}/{path}" for f in folders]
                 if full:
-                    out.append((full, mark.startswith("✓"), f"{md.name}:{n}"))
+                    out.append(((relative, *full), mark.startswith("✓"), f"{md.name}:{n}"))
     return out
 
 
@@ -141,22 +135,21 @@ def check_findings(cfg, sources, rows, before):
     `find`. `before`: the checks stored earlier. Prints counts, and the paths that were there and no longer are."""
     wanted = finding_paths(cfg, sources)
     fresh = {path_text.key(r["path"]): r for r in rows}
-    rest = sorted({p for full, _, _ in wanted for p in full if path_text.key(p) not in fresh})
+    rest = sorted({p for (_, *full), _, _ in wanted for p in full if path_text.key(p) not in fresh})
     checked = verify_paths(rest, cfg["paths"]["verify_timeout_s"])
     write_jsonl(work_paths(cfg)["work"] / FINDING_PATHS, [{"path": p, **checked[p]} for p in rest])
     now = {**{path_text.key(p): r for p, r in checked.items()}, **fresh}
     counts, lost = Counter(), {}
-    for key, places in _by_meaning(wanted).items():
-        results = [(p, now[path_text.key(p)]["status"]) for p in key]
-        # Not there in one folder proves nothing while another could not be looked at.
-        path, status = min(results, key=lambda r: ("exists", "unreachable", "missing").index(r[1]))
-        earlier = {before.get(path_text.key(p), (None,))[0] for p in key}
-        seen = any(was for was, _ in places) or "exists" in earlier
-        if len(key) > 1 and status != "exists" and not seen:
-            status = "not found (relative)"
-        counts[status] += 1
+    for (relative, *full), places in _by_meaning(wanted).items():
+        # The same rule for then and now, over the same places. A place that was not looked at then counts as unknown.
+        earlier = resolve(before.get(path_text.key(p), (None,))[0] for p in full)
+        status = resolve(now[path_text.key(p)]["status"] for p in full)
+        seen = earlier == "exists" or any(was for was, _ in places)
+        counts["not found (relative)" if relative and status == "missing" and not seen else status] += 1
         if status in ("missing", "unreachable") and seen:
-            lost[path] = (status, status not in earlier, [place for _, place in places])
+            path = next(p for p in full if now[path_text.key(p)]["status"] == status)
+            _, is_new, listed = lost.get(path, (status, False, []))
+            lost[path] = (status, is_new or status != earlier, listed + [place for _, place in places])
     new = {p: v for p, v in lost.items() if v[1]}
     print(f"Paths in findings: {sum(counts.values())}; " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     print(f"Findings paths that were there and are no longer OK: {len(lost)}; new since the last refresh: {len(new)}")
@@ -169,7 +162,7 @@ def check_findings(cfg, sources, rows, before):
 def _by_meaning(wanted):
     out = {}
     for full, was, place in wanted:
-        out.setdefault(tuple(full), []).append((was, place))
+        out.setdefault(full, []).append((was, place))
     return out
 
 

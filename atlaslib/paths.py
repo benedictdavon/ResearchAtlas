@@ -340,8 +340,10 @@ def _print_paths_summary(rows, n_sessions, verify_s):
 def cmd_paths(cfg, args):
     wp = work_paths(cfg)
     roots = cfg["paths"]["roots"]
-    if Sources(cfg).newly_excluded:
-        print("INCOMPLETE path evidence: the exclusion rules changed; run extract before paths", file=sys.stderr)
+    sources = Sources(cfg)
+    if sources.blind or sources.newly_excluded:
+        why = "the session index is missing or damaged" if sources.blind else "the exclusion rules changed"
+        print(f"INCOMPLETE path evidence: {why}; run extract before paths", file=sys.stderr)
         return 1
     sessions = _load_pathhits(wp["pathhits_dir"])
     if wp["sessions_index"].is_file():

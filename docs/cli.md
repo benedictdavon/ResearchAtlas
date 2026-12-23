@@ -189,7 +189,9 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
    endings such as `-s` and `-ing` are ignored. `[lacks: word]` names the words a finding does not have. When nothing in
    the atlas has every word, the output starts with `No match for all of ...`: read those findings as leads, not as an
    answer (D60). Findings of excluded sessions are not searched. Each path shows its last
-   check, `[last checked <time>: existed | missing | unreachable]`, or `[unchecked]`: look again before using it.
+   check, `[last checked <time>: existed | missing | unreachable | not found]`, or `[unchecked]`: look again before using
+   it. `later checks incomplete` means that not every folder of a relative path was looked at since. Files on a drive
+   that is not mounted usually read as `missing`.
    `[source stale]` and `[source no longer indexed]` say that the session cannot be opened as it was (D61).
 3. **Paths:** `paths.jsonl`, paths that existed at the last check first, then by number of sessions. `checked=` is when the status was found.
 4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not

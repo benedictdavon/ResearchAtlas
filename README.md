@@ -112,8 +112,10 @@ dependencies.
   review shows up again, and `mark-reviewed` only accepts sessions listed in the report you worked from.
 - **Self-correcting.** `refresh` flags sessions that consulted the atlas and then called something in it wrong or
   stale, so those get reviewed first.
-- **Excluding is not deleting.** A session you exclude disappears from the commands, but text already written from it stays
-  on disk, where an agent can open it ([details](docs/configuration.md#what-excluding-a-session-does)).
+- **Excluding is not deleting, and not a privacy barrier.** After you exclude a session, the commands no longer show its
+  messages, findings, paths or tool calls. Knowledge pages, state, handovers and facts that cite it are still shown.
+  Everything already written stays on disk, where an agent can open the files directly
+  ([details](docs/configuration.md#what-excluding-a-session-does)).
 - **Replay is not new evidence.** History that T3 Code carries into a new provider thread is separated from the
   user's new message, so a correction survives and repeated history is not indexed again (D35).
 - **Every choice is documented.** 37 numbered [design decisions](docs/design-decisions.md) record the alternatives
