@@ -45,6 +45,7 @@ of 350. More evidence could help an agent, or distract it.
 
 - **Tasks:** 12 held-out tasks in three invented projects: corrections, outdated files that still exist, facts spread
   over sessions, contradictions, missing answers, and one control that needs no memory.
+- **Agent:** one model at one setting, Claude Haiku 5.5 at medium effort, once per task and arm.
 - **Three marks:** is the answer *correct*, is each claim *supported* by the source it cites, and are both true?
 - **Rules first:** questions, answer keys, scorer and the rule for running more were frozen before the 36 sessions.
 - **Isolation by the operating system:** the agent's tools ran in a sandbox with one project. A probe, and an agent asked
@@ -90,7 +91,7 @@ word search and of agents that stop once they have two numbers, and it is the sa
 ## What I do not claim
 
 - That the new search improves accuracy. Two tasks are not enough.
-- Anything about real projects, other models or long-term use. The projects are invented, and most answers were placed in
+- Anything about real projects, other models or effort levels, or long-term use. The projects are invented, and most answers were placed in
   findings on purpose.
 - Independence. The agent that wrote the tasks knew both searches. One of the two deciding tasks was built so that the
   outdated value shares more words with the question.
