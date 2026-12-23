@@ -32,6 +32,7 @@ def main():
     p.add_argument("--config-dir", required=True, type=Path)
     p.add_argument("--words", required=True)
     p.add_argument("--weekly-stop", type=float, help="stop when this share of the weekly quota is used")
+    p.add_argument("--no-quota-stop", action="store_true", help="run until the account's own limit")
     a = ap.parse_args()
 
     if a.command == "build":
@@ -57,6 +58,8 @@ def main():
             raise SystemExit(f"STOP: {acct}")
         entry = {"account": acct["fingerprint"], "words": a.words, "time": runner.now()}
         entry["quota_stop"] = {"seven_day": a.weekly_stop} if a.weekly_stop else {}
+        if a.no_quota_stop:
+            entry["quota_stop"] = dict.fromkeys(runner.QUOTA_STOP)
         if a.stage == "holdout":
             entry["digest"] = runner.frozen_digest("holdout")[0]
         runner.write_json(runner.WORK / "approvals.json", {**runner.approvals(), a.stage: entry})

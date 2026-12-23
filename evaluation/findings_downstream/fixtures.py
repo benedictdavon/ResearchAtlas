@@ -202,9 +202,11 @@ GLACIER = {
             "s7",
             "DECISIONS",
             "USER",
-            "Move the operating point for the night to 0.52. The tiles we used to pick the first one were in training.",
-            "Operating point for the night moved to 0.52, since the tiles used to pick the first one were in training",
-            ["for the night to 0.52", "moved to 0.52"],
+            "For the night-flight segmentation model, move the operating point to a score of 0.52. The first "
+            "one was picked on tiles that were in training.",
+            "Operating point of the night-flight segmentation model moved to a score of 0.52; the first one was picked "
+            "on training tiles",
+            ["operating point to a score of 0.52", "moved to a score of 0.52"],
         ),
         fact(
             "labels-old",
@@ -568,9 +570,9 @@ HARBOR = {
             "s5",
             "DECISIONS",
             "USER",
-            "Then build the graph with seagraph.",
-            "Route graph is built with seagraph",
-            ["graph with seagraph", "built with seagraph"],
+            "Then we take seagraph for the route graph.",
+            "seagraph selected for the route graph",
+            ["take seagraph for", "seagraph selected"],
         ),
         fact(
             "eta-summer",
@@ -619,6 +621,16 @@ HARBOR = {
 }
 
 WORLDS = {w["project"]: w for w in (TIDEPOOL, GLACIER, ORCHARD, HARBOR)}
+
+
+def file_fact(project, fid):
+    """Where a `file:PATH#TEXT` fact stands: the one line of that project file that contains TEXT."""
+    path, _, needle = fid.removeprefix("file:").partition("#")
+    lines = WORLDS[project]["files"][path].split("\n")
+    hits = [n for n, line in enumerate(lines, 1) if needle in line]
+    if not needle or len(hits) != 1:
+        raise ValueError(f"{fid}: {len(hits)} lines")
+    return {"path": path, "line": hits[0], "text": lines[hits[0] - 1]}
 
 
 def world(project):

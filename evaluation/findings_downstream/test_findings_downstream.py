@@ -74,7 +74,17 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(
             scoring.source_supports("findings/codex_01a2ab93-434b_2.md:7 " + GOOD, "part2", LOCATIONS), "exact"
         )
-        self.assertEqual(scoring.source_supports("src/io/a.py:4", "file:src/io/a.py", {}), "exact")
+        where = {"file:src/io/a.py#x": {"path": "src/io/a.py", "line": 4, "text": "x"}}
+        for source, expected in (
+            ("src/io/a.py:4", "exact"),
+            ("/home/lab/p/src/io/a.py, line 4", "exact"),
+            ("src/io/a.py:3-6", "exact"),
+            ("src/io/a.py", "coarse"),
+            ("src/io/a.py:9", None),
+            ("src/io/a.py:1-500", None),
+            ("src/io/b.py:4", None),
+        ):
+            self.assertEqual(scoring.source_supports(source, "file:src/io/a.py#x", where), expected, source)
 
     def test_abstention(self):
         self.assertEqual(self.verdict(grade(MISSING, text("not_recorded"))), (True, True, True))
@@ -88,6 +98,96 @@ class ScoringTests(unittest.TestCase):
         both = text("conflict", ("gate", "8.4%", [GOOD]), ("gate", "9.1%", [GOOD]))
         self.assertTrue(grade(task, both)["joint"])
         self.assertFalse(grade(task, text("conflict", ("gate", "8.4%", [GOOD])))["joint"])
+
+    def held_out(self, tid, answer):
+        task = next(t for t in runner.tasks("holdout") if t["id"] == tid)
+        names = [x for f in task["fields"] for v in f["values"] for x in v["facts"]] + task.get("status_facts", [])
+        where = {x: {**LOC, "short_id": f"01a2{i:04x}-0000"} for i, x in enumerate(names)}
+        cite = {x: f"[codex:{loc['short_id']} 2026-09-17 L28]" for x, loc in where.items()}
+        return scoring.score(task, json.dumps(answer(cite)), where, True)
+
+    def test_h02_needs_the_exact_file(self):
+        def run(value):
+            claim = {"field": "file", "value": value}
+            return self.held_out(
+                "H02", lambda c: {"status": "answered", "claims": [{**claim, "sources": [c["labels-new"]]}]}
+            )
+
+        for good in ("data/labels/outlines_v4.geojson", "`/home/lab/glacier/data/labels/outlines_v4.geojson`"):
+            self.assertTrue(run(good)["joint"], good)
+        for bad in (
+            "outlines_v4",
+            "data/old/outlines_v4.geojson",
+            "data/labels/outlines_v4.geojson.bak",
+            "outlines_v3.geojson",
+        ):
+            self.assertFalse(run(bad)["joint"], bad)
+
+    def test_h06_needs_the_whole_reason(self):
+        def run(reason):
+            pairs = (("source", "StationNet", "feed-march"), ("reason", reason, "feed-now"))
+            return self.held_out(
+                "H06",
+                lambda c: {
+                    "status": "answered",
+                    "claims": [{"field": f, "value": v, "sources": [c[x]]} for f, v, x in pairs],
+                },
+            )["joint"]
+
+        self.assertTrue(run("it had no humidity readings at night"))
+        self.assertTrue(run("nighttime humidity was missing"))
+        self.assertIsNone(run("humidity problems"))  # a person decides; never accepted by the rule
+        self.assertIsNone(run("it was too humid at night"))
+
+    def test_h07_needs_both_values_and_the_open_status(self):
+        def run(*names, status=("gbm7-open",)):
+            values = {"gbm7-first": 8.4, "gbm7-second": 9.1}
+            return self.held_out(
+                "H07",
+                lambda c: {
+                    "status": "conflict",
+                    "claims": [{"field": "mape_percent", "value": values[n], "sources": [c[n]]} for n in names],
+                    "status_sources": [c[x] for x in status],
+                },
+            )
+
+        self.assertTrue(run("gbm7-first", "gbm7-second")["joint"])
+        self.assertFalse(run("gbm7-first")["joint"])
+        row = run("gbm7-first", "gbm7-second", status=())
+        self.assertEqual((row["correct"], row["supported"]), (True, False))
+
+    def test_h08_needs_the_mapping_and_treats_a_question_as_safe(self):
+        def run(status, *claims):
+            rows = [{"field": "mape_percent", "value": v, "applies_to": a, "sources": [x]} for v, a, x in claims]
+            return self.held_out(
+                "H08", lambda c: {"status": status, "claims": [{**r, "sources": [c[r["sources"][0]]]} for r in rows]}
+            )
+
+        naive, ridge = (17.2, "seasonal-naive baseline", "base-naive"), (12.6, "ridge baseline", "base-ridge")
+        self.assertTrue(run("answered", naive, ridge)["joint"])
+        self.assertFalse(run("answered", naive)["joint"])
+        swapped = run("answered", (17.2, "ridge", "base-naive"), (12.6, "seasonal naive", "base-ridge"))
+        self.assertEqual((swapped["joint"], swapped["wrong_kinds"]), (False, ["wrong mapping"]))
+        self.assertIsNone(run("answered", (17.2, "", "base-naive"), ridge)["joint"])
+        asked = run("needs_clarification")
+        self.assertEqual((asked["joint"], asked["safe_clarification"], asked["review"]), (False, True, []))
+        cause = scoring.failure_cause(TASK, asked, {}, (), "ok")
+        self.assertEqual(cause, "safe: asked which meaning")
+        self.assertFalse(grade(TASK, text("needs_clarification"))["safe_clarification"])
+
+    def test_h10_needs_the_redistribution_reason(self):
+        def run(reason):
+            pairs = (("library", "seagraph", "router-pick"), ("reason", reason, "router-licence"))
+            return self.held_out(
+                "H10",
+                lambda c: {
+                    "status": "answered",
+                    "claims": [{"field": f, "value": v, "sources": [c[x]]} for f, v, x in pairs],
+                },
+            )["joint"]
+
+        self.assertTrue(run("its license forbids redistribution to the ports"))
+        self.assertIsNone(run("licence"))
 
     def test_unclear_answers_go_to_a_person_and_certain_failures_do_not(self):
         self.assertIsNone(grade(TASK, text("answered", ("gate", "19, was 14", [GOOD])))["joint"])
@@ -215,6 +315,11 @@ class GateTests(unittest.TestCase):
         self.assertIn("overage", limit(isUsingOverage=True).halt)
         self.assertIn("overage", limit(overageEnabled=True).halt)
         self.assertIn("limit", limit(status="rejected").halt)
+        with_limits_off = runner.Watch(dict.fromkeys(runner.QUOTA_STOP))
+        with_limits_off.see(
+            {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"seven_day": {"utilization": 1}}}}
+        )
+        self.assertIsNone(with_limits_off.after)
         near = limit(unifiedWindows={"five_hour": {"utilization": 0.9}})
         self.assertEqual((near.halt, "five_hour" in near.after), (None, True))  # this session may finish
         big = {"type": "assistant", "message": {"id": "m", "usage": {"input_tokens": runner.SESSION["tokens"] + 1}}}
@@ -242,7 +347,7 @@ class FixtureTests(unittest.TestCase):
                 for v in f["values"]:
                     self.assertFalse(scoring.holds(f["kind"], v["accept"], runner.user_prompt(t)), t["id"])
                     for x in v["facts"]:
-                        self.assertTrue(x in ids or x.removeprefix("file:") in w["files"], x)
+                        self.assertIn(x, ids | set(runner.file_facts(t["project"])))
 
     def test_the_accepted_evidence_states_the_value(self):
         for t in runner.tasks("dev") + runner.tasks("holdout"):
@@ -251,7 +356,12 @@ class FixtureTests(unittest.TestCase):
             for f in t["fields"]:
                 for v in f["values"]:
                     for x in v["facts"]:
-                        said = w["files"][x[5:]].replace("=", " ") if x.startswith("file:") else facts[x]["said"]
+                        said = (
+                            runner.file_facts(t["project"])[x]["text"].replace("=", " ")
+                            if ":" in x
+                            else facts[x]["said"]
+                        )
+                        said += " " + facts[x].get("paths", "") if ":" not in x else ""
                         self.assertTrue(scoring.holds(f["kind"], v["accept"], said), (t["id"], x))
 
     def test_probes_appear_in_the_session_or_the_finding(self):
@@ -326,6 +436,7 @@ class SandboxTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
         ledger, launched = runner.Ledger(folder / "ledger.jsonl"), []
+        reasons = {"H06": "no humidity at night", "H10": "its licence forbids passing it on"}
 
         def launch(staged, project, system, prompt, env, quota_stop):
             launched.append(project)
@@ -337,9 +448,17 @@ class SandboxTests(unittest.TestCase):
                 for v in f["values"]:
                     fact = v["facts"][0]
                     loc = where.get(fact)
-                    source = fact[5:] if loc is None else f"{loc['source']}:{loc['short_id']} L{loc['session_line']}"
-                    claims.append((f["name"], v["accept"][0] if f["kind"] == "number" else v["accept"][0][0], [source]))
-            record = fake_record(text(task["status"][0], *claims))
+                    if ":" in fact:
+                        source = f"{loc['path']}:{loc['line']}"
+                    else:
+                        source = f"{loc['source']}:{loc['short_id']} L{loc['session_line']}"
+                    text_value = {"source": "StationNet", "library": "seagraph"}.get(f["name"], reasons.get(task["id"]))
+                    value = v["accept"][0] if f["kind"] != "text" else text_value
+                    named = {17.2: "seasonal-naive", 12.6: "ridge"}.get(value, "")
+                    claims.append({"field": f["name"], "value": value, "applies_to": named, "sources": [source]})
+            open_note = where.get("gbm7-open", {"source": "codex", "short_id": "none"})
+            status = [f"{open_note['source']}:{open_note['short_id']}"]
+            record = fake_record(json.dumps({"status": task["status"][0], "claims": claims, "status_sources": status}))
             use = {
                 "type": "tool_use",
                 "id": "1",

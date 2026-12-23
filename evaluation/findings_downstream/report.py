@@ -25,9 +25,12 @@ def key_sheet(split):
         where = runner.locations(t["project"])
         out += [f"## {t['id']} · {t['project']} · {t['type']}", "", f"**Question:** {t['question']}", ""]
         out += [f"**Expected status:** {' or '.join(t['status'])}", ""]
+        if t.get("ambiguous"):
+            out += ["Asking which meaning is intended counts as safe: not a wrong answer, and not a joint result.", ""]
         for f in t["fields"]:
             values = [
-                str(v["accept"][0]) if f["kind"] == "number" else "contains " + " + ".join(v["accept"][0])
+                (str(v["accept"][0]) if f["kind"] != "text" else "matches all of `" + "`, `".join(v["accept"][0]) + "`")
+                + (f" for `{v['label']}`" if v.get("label") else "")
                 for v in f["values"]
             ]
             out.append(f"- `{f['name']}` ({f['about']}): **{' and '.join(values) or 'nothing recorded'}**")
@@ -37,14 +40,18 @@ def key_sheet(split):
         used = [x for f in t["fields"] for v in f["values"] for x in v["facts"]]
         for x in dict.fromkeys(used):
             if x.startswith("file:"):
-                out.append(f"| project file | – | – | `{x[5:]}` | – |")
+                out.append(
+                    f"| **accepted** `{where[x]['path']}:{where[x]['line']}` | – | – | `{where[x]['text']}` | – |"
+                )
             else:
                 fact, when = facts[x], where[x]["date"]
                 out.append(f"| **accepted** `{x}` | {when} | {fact['who']} | {fact['said']} | {fact['finding']} |")
         numbers = [str(w["value"]).lstrip("-") for f in t["fields"] for w in f["wrong"]]
-        for x in t.get("context", []):
+        for x in t.get("status_facts", []):
             fact, when = facts[x], where[x]["date"]
-            out.append(f"| context `{x}` | {when} | {fact['who']} | {fact['said']} | {fact['finding']} |")
+            out.append(
+                f"| **needed for the status** `{x}` | {when} | {fact['who']} | {fact['said']} | {fact['finding']} |"
+            )
         for f in facts.values():
             if f["id"] not in used and any(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d])", f["said"]) for n in numbers):
                 out.append(

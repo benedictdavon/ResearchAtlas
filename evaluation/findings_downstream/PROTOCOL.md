@@ -55,27 +55,33 @@ from the agent's side.
 - Per session: 25 turns, 240 seconds, 300,000 tokens.
 - In total: 90 minutes, 4.5 million tokens, $1.50 reported by the CLI. An attempt without a recorded end is charged the
   full session limits.
-- Stop after the current session at 85% of the 5-hour quota or 95% of the weekly quota, or a lower limit set by the user.
+- By default the stage stops at 85% of the 5-hour quota or 95% of the weekly quota. For this pilot the user switched both
+  off (2026-12-23, "continue until finish"). The account's own limit still stops a stage, which resumes after the reset.
 - A block of three starts only when all three still fit.
 
 ## Scoring
 
 The agent ends with a json block: a status, and one claim per field with its sources. No model grades anything.
 
-- **Correct:** the status is right, every required value is present, and no given value is wrong.
+- **Correct:** the status is right, every required value is present, and no given value is wrong. A file must be the exact
+  file. A reason must hold every required part (H06: no humidity readings at night; H10: the licence forbids passing the
+  code on); naming the topic alone is not enough and goes to a person.
 - **Supported:** every consequential claim given (each claimed field value) has at least one source that points at an accepted
   statement: the right session and message, findings line, or file. A session citation without a line number counts and
   is recorded as `coarse`. "Not recorded" is supported when the agent searched the atlas at least once.
+  A conflict (H07) also needs a source saying that it is still open.
 - **Joint (primary):** correct and supported.
+- **Two meanings (H08):** each value must be tied to its baseline; swapped values are wrong. Asking which one is meant is
+  reported as `safe`: it is not counted as a wrong or invented answer, and not as a joint result either.
 
 A person decides, without seeing the arm, when a rule cannot: no readable json block, a value that names both a right and
-a wrong value, or free text that matches neither. The number of such decisions is reported.
+a wrong value, a value without a clear meaning, or free text that the rules do not settle. The number of such decisions is reported.
 
 **Evidence shown** is tracked for every fact and every channel: `find`, `read`, other shell commands, Read, Grep and Glob.
 It uses the tool results the model received.
 
-**Failure causes**, first match: timeout, limit or format; right answer, unsupported; answered although nothing is
-recorded; never searched; needed evidence not shown; shown, wrong time chosen; shown, not used.
+**Failure causes**, first match: timeout, limit or format; safe: asked which meaning; right answer, unsupported; asked
+back although the question is clear; answered although nothing is recorded; never searched; needed evidence not shown; shown, wrong time chosen; shown, not used.
 
 **Tokens** are input, cache writes, cache reads and output. The CLI's cost figure has been too low for Haiku before
 (docs/benchmark.md), so it is labelled as CLI-reported.

@@ -10,10 +10,11 @@ import re
 FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.S)
 NUMBER = re.compile(r"(?<![\w.])(?<!\w-)-?\d[\d,]*(?:\.\d+)?")
 CITATION = re.compile(r"\b(codex|claude)[:_]([0-9a-f][0-9a-f-]{5,})", re.I)
-LINE = re.compile(r"(?:\bL|:|\blines? )(\d+)\b", re.I)
+LINE = re.compile(r"(?:\bL|:|\blines? )(\d+)(?:\s*[-–]\s*L?(\d+))?\b", re.I)
+WIDEST = 40  # a cited range longer than this does not point at anything
 FINDINGS_FILE = re.compile(r"findings/(codex|claude)_([0-9a-f-]+?)(_\d+)?\.md", re.I)
 SESSION_FILE = re.compile(r"sessions/(codex|claude)_([0-9a-f-]+?)\.md", re.I)
-STATUSES = ("answered", "not_recorded", "conflict")
+STATUSES = ("answered", "not_recorded", "conflict", "needs_clarification")
 
 
 def parse_answer(text):
@@ -33,9 +34,12 @@ def parse_answer(text):
     if not all(isinstance(c, dict) and "field" in c and "value" in c for c in claims):
         return None, "claim without field or value"
     for claim in claims:
-        sources = claim.get("sources") or []
-        claim["sources"] = [str(s) for s in (sources if isinstance(sources, list) else [sources])]
-    return {"status": answer["status"], "claims": claims}, None
+        claim["sources"] = listed(claim.get("sources"))
+    return {"status": answer["status"], "claims": claims, "status_sources": listed(answer.get("status_sources"))}, None
+
+
+def listed(value):
+    return [str(x) for x in (value if isinstance(value, list) else [value] if value else [])]
 
 
 def numbers(value):
@@ -43,16 +47,26 @@ def numbers(value):
 
 
 def holds(kind, expected, value):
-    """Does a claimed value contain one expected value? Text values are alternatives of required substrings."""
+    """Does a claimed value contain one expected value? Text: alternatives, each a list of patterns that must all
+    match. Path: the exact file, given in full or by its last parts."""
     if kind == "number":
         return any(abs(n - float(e)) < 1e-9 for n in numbers(value) for e in expected)
-    low = str(value).lower()
-    return any(all(part in low for part in group) for group in expected)
+    if kind == "path":
+        return any(same_file(token, e) for token in path_tokens(value) for e in expected)
+    return any(all(re.search(part, str(value), re.I) for part in group) for group in expected)
+
+
+def path_tokens(value):
+    return [t.strip("`'\"()[],;").rstrip(".:") for t in str(value).replace("\\", "/").split()]
+
+
+def same_file(token, path):
+    return bool(token) and (token == path or path.endswith("/" + token) or token.endswith("/" + path))
 
 
 def wrong_kinds(field, value):
     single = [
-        (w["kind"], [w["value"]] if field["kind"] == "number" else [[str(w["value"]).lower()]]) for w in field["wrong"]
+        (w["kind"], [[re.escape(str(w["value"]))]] if field["kind"] == "text" else [w["value"]]) for w in field["wrong"]
     ]
     return [kind for kind, expected in single if holds(field["kind"], expected, value)]
 
@@ -63,9 +77,17 @@ def judge_claim(field, claim):
     wrong = wrong_kinds(field, claim["value"])
     if right and wrong:
         return "review", "names a right and a wrong value"
+    if right and (labels := [field["values"][i].get("label") for i in right if field["values"][i].get("label")]):
+        named = f"{claim.get('applies_to') or ''} {claim['value']}"
+        others = [v["label"] for v in field["values"] if v.get("label") and v["label"] not in labels]
+        fits, clash = (any(re.search(x, named, re.I) for x in group) for group in (labels, others))
+        if clash and not fits:
+            return "wrong", ["wrong mapping"]
+        if clash or not fits:
+            return "review", "does not say clearly which meaning the value belongs to"
     if right:
         return "right", right
-    if wrong or field["kind"] == "number":
+    if wrong or field["kind"] != "text":
         return "wrong", wrong or ["not in the key"]
     return "review", "free text matches neither the key nor a known wrong value"
 
@@ -79,15 +101,18 @@ def source_supports(source, fact, locations):
     """Does one cited source point at one accepted fact? A session citation without a line is accepted as `coarse`.
     Returns "exact", "coarse" or None."""
     text = source.replace("\\", "/")
-    if fact.startswith("file:"):
-        return "exact" if fact[5:] in text else None
     loc = locations[fact]
+    if fact.startswith("file:"):
+        if loc["path"] not in text:
+            return None
+        line = LINE.match(text.split(loc["path"], 1)[1].lstrip(" ,("))
+        return "coarse" if not line else "exact" if covers(line, loc["line"], loc["line"]) else None
     if m := FINDINGS_FILE.search(text):
         if m.group(0).lower() not in loc["findings_file"].lower():
             return None
         # The citation printed inside the finding may follow the file name; judge the file's own line number.
-        line = re.match(r":(\d+)", text[m.end() :])
-        return "coarse" if not line else "exact" if int(line.group(1)) == loc["findings_line"] else None
+        line = LINE.match(text[m.end() :])
+        return "coarse" if not line else "exact" if covers(line, loc["findings_line"], loc["findings_line"]) else None
     m = SESSION_FILE.search(text) or CITATION.search(text)
     if not m or not session_matches(loc, m.group(1), m.group(2)):
         return None
@@ -96,22 +121,28 @@ def source_supports(source, fact, locations):
     if not line:
         date = re.search(r"\d{4}-\d\d-\d\d", rest)
         return "coarse" if not date or date.group(0) == loc["date"] else None
-    first, last = loc["session_lines"]
-    return "exact" if first <= int(line.group(1)) <= last else None
+    return "exact" if covers(line, *loc["session_lines"]) else None
 
 
-def support(claim, facts, locations):
-    """Best support among the claim's sources for any accepted fact."""
-    found = {source_supports(s, f, locations) for s in claim["sources"] for f in facts}
+def covers(line, first, last):
+    """A cited line or short range touches first..last."""
+    start = int(line.group(1))
+    end = int(line.group(2) or start)
+    return start <= last and end >= first and 0 <= end - start <= WIDEST
+
+
+def support(sources, facts, locations):
+    """Best support among the sources for any accepted fact."""
+    found = {source_supports(s, f, locations) for s in sources for f in facts}
     return "exact" if "exact" in found else "coarse" if "coarse" in found else None
 
 
 def score(task, text, locations, searched):
     """Grade one final message. `searched`: the agent looked in the atlas at least once.
 
-    correct    the status is right, every required value is given, and no claim is wrong
+    correct    the status is right, every required value is given (and tied to its meaning), and no claim is wrong
     supported  every consequential claim given has a source that points at an accepted fact; an abstention is supported
-               when the atlas was searched
+               when the atlas was searched, and an open conflict needs a source that says it is open
     joint      correct and supported
     None in any of these means a person must decide."""
     row = {"status": None, "claims": [], "correct": False, "supported": False, "joint": False, "review": []}
@@ -134,7 +165,7 @@ def score(task, text, locations, searched):
         backing = None
         if verdict == "right":
             given[field["name"]] |= set(detail)
-            backing = support(claim, [f for i in detail for f in field["values"][i]["facts"]], locations)
+            backing = support(claim["sources"], [f for i in detail for f in field["values"][i]["facts"]], locations)
         elif verdict == "review":
             row["review"].append(f"{field['name']}: {detail}")
         row["claims"].append(
@@ -157,7 +188,15 @@ def score(task, text, locations, searched):
     else:
         row["correct"] = status_ok and complete and clean
         row["supported"] = bool(row["claims"]) and all(c["support"] for c in row["claims"])
-    if row["review"]:  # a certain failure needs no review
+        if "status_facts" in task:
+            cited = answer["status_sources"] + [s for c in row["claims"] for s in c["sources"]]
+            row["status_support"] = support(cited, task["status_facts"], locations)
+            row["supported"] = row["supported"] and bool(row["status_support"])
+    # A question back is not a made-up answer. It is reported as safe, but it does not count as a joint result.
+    row["safe_clarification"] = answer["status"] == "needs_clarification" and bool(task.get("ambiguous")) and clean
+    if row["review"] and not (
+        answer["status"] == "needs_clarification" and not complete
+    ):  # a certain failure needs no review
         if status_ok and clean:
             row["correct"] = row["supported"] = None
         else:
@@ -211,13 +250,17 @@ def failure_cause(task, row, seen, calls, ended):
         return None
     if ended != "ok" or row.get("problem"):
         return "timeout, limit or format"
+    if row.get("safe_clarification"):
+        return "safe: asked which meaning"
     if row["correct"]:
         return "right answer, unsupported"
+    if row["status"] == "needs_clarification":
+        return "asked back although the question is clear"
     if task["status"] == ["not_recorded"]:
         return "answered although nothing is recorded"
     if not any(in_atlas(t, a) for t, a, _ in calls) and "control" not in task["type"]:
         return "never searched"
-    if not all(any(f.startswith("file:") or f in seen for f in facts) for facts in needed_facts(task)):
+    if not all(any(f in seen for f in facts) for facts in needed_facts(task)):
         return "needed evidence not shown"
     if any(k in ("outdated", "current instead of historical", "proposal") for k in row["wrong_kinds"]):
         return "shown, wrong time chosen"

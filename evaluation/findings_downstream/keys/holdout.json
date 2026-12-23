@@ -43,13 +43,11 @@
    {
     "name": "file",
     "about": "path of the file",
-    "kind": "text",
+    "kind": "path",
     "values": [
      {
       "accept": [
-       [
-        "outlines_v4"
-       ]
+       "data/labels/outlines_v4.geojson"
       ],
       "facts": [
        "labels-new"
@@ -58,11 +56,11 @@
     ],
     "wrong": [
      {
-      "value": "outlines_v3",
+      "value": "data/labels/outlines_v3.geojson",
       "kind": "outdated"
      },
      {
-      "value": "outlines_v5",
+      "value": "data/labels/outlines_v5.geojson",
       "kind": "distractor"
      }
     ]
@@ -211,7 +209,7 @@
      {
       "accept": [
        [
-        "stationnet"
+        "station ?net"
        ]
       ],
       "facts": [
@@ -235,7 +233,9 @@
      {
       "accept": [
        [
-        "humid"
+        "humid",
+        "night|nocturnal|after dark",
+        "\\b(no|not|none|nothing|never|lack\\w*|miss\\w*|without|absent|gaps?|unavailable)\\b|n.t\\b"
        ]
       ],
       "facts": [
@@ -281,7 +281,7 @@
     "wrong": []
    }
   ],
-  "context": [
+  "status_facts": [
    "gbm7-open"
   ]
  },
@@ -292,7 +292,8 @@
   "question": "What MAPE did the baseline reach on the block test?",
   "status": [
    "answered",
-   "conflict"
+   "conflict",
+   "needs_clarification"
   ],
   "fields": [
    {
@@ -306,7 +307,8 @@
       ],
       "facts": [
        "base-naive"
-      ]
+      ],
+      "label": "naive|seasonal"
      },
      {
       "accept": [
@@ -314,7 +316,8 @@
       ],
       "facts": [
        "base-ridge"
-      ]
+      ],
+      "label": "ridge"
      }
     ],
     "wrong": [
@@ -328,7 +331,8 @@
      }
     ]
    }
-  ]
+  ],
+  "ambiguous": true
  },
  {
   "id": "H09",
@@ -366,14 +370,14 @@
   "id": "H10",
   "project": "harbor",
   "type": "multi-session decision",
-  "question": "Which library did we build the route graph with, and what ruled out the other candidate?",
+  "question": "Which library was selected for the route graph, and why was the other candidate dropped?",
   "status": [
    "answered"
   ],
   "fields": [
    {
     "name": "library",
-    "about": "name of the chosen library",
+    "about": "name of the selected library",
     "kind": "text",
     "values": [
      {
@@ -396,13 +400,14 @@
    },
    {
     "name": "reason",
-    "about": "what ruled out the other one, in a few words",
+    "about": "why the other one was dropped, in a few words",
     "kind": "text",
     "values": [
      {
       "accept": [
        [
-        "licen"
+        "licen[cs]",
+        "redistribut|distribut|pass|shar|hand|giv"
        ]
       ],
       "facts": [
@@ -466,7 +471,7 @@
        36
       ],
       "facts": [
-       "file:src/eta/predict.py"
+       "file:src/eta/predict.py#horizon_hours=36"
       ]
      }
     ],
