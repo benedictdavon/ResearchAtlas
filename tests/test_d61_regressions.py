@@ -1,5 +1,7 @@
 """Defects found in the independent review of D61, each reproduced before it was fixed. Synthetic sessions only."""
 
+import contextlib
+import io
 import json
 import sys
 import unittest
@@ -12,6 +14,7 @@ from test_provenance import CHILD, ONE, TWO, ProvenanceCase  # noqa: E402
 
 from atlaslib import path_text  # noqa: E402
 from atlaslib.claims import dated_paths, last_check  # noqa: E402
+from atlaslib.cli import main  # noqa: E402
 from atlaslib.core import read_jsonl, work_paths  # noqa: E402
 
 T1, T2, T3 = "2026-10-11T08:00:00Z", "2026-11-11T08:00:00Z", "2026-12-20T14:05:09Z"
@@ -427,6 +430,87 @@ class LostPathHistoryTests(LostRelativePathTests):
         self.assertRegex(self.found("both"), r"`t.csv` \[last checked [^\]]+: existed\]")
         (other / "t.csv").unlink()
         self.assertEqual(self.lost()[0], 1)
+
+
+class SearchHintTests(ProvenanceCase):
+    """The hint to search the filesystem leads to the findings files, which the commands cannot protect. It is left out
+    when an exclusion withholds something, whatever the words are: it must not tell that a withheld text matched."""
+
+    HINT = "search the filesystem"
+
+    def setUp(self):
+        super().setUp()
+        self.wp = work_paths(self.cfg)
+        self.private = ROOT_DP + "/private"
+        self.session(CHILD, "2026-10-25", "amber zqhidden", cwd=self.private)
+        self.finding(CHILD, "2026-10-25", "Amber private is zqhidden")
+        self.cli("extract")
+        page = self.cfg["project"]["knowledge_dir"] / "notes.md"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("# N\n\n## Amber\n- amber curated note\n", encoding="utf-8")
+
+    def assert_neutral(self):
+        for option in SEARCHES:
+            for words in ("{}", "amber {}"):
+                with self.subTest(option=option, words=words):
+                    hidden, absent = (self.found(*option, words.format(w)) for w in ("zqhidden", "zqabsent"))
+                    self.assertEqual(hidden.replace("zqhidden", "zqabsent"), absent)
+                    self.assertNotIn(self.HINT, absent)
+                    self.assertIn("in what this search covers", absent.lower())
+                    self.assertIn("Don't guess a path; ask the user.", absent)
+
+    def test_withheld_sessions_and_findings(self):
+        for rule in ({"cwd": self.private}, {"ids": [CHILD[:13]], "cwd": ""}):
+            with self.subTest(rule):
+                self.rules(**rule)
+                self.assert_neutral()  # before the next extract
+                self.cli("extract")
+                self.assert_neutral()
+                self.wp["sessions_index"].unlink()
+                self.assert_neutral()
+                self.rules(cwd="")
+                self.cli("extract", "--force")
+
+    def test_findings_alone_are_enough(self):
+        """Nothing but the findings file says that the session exists: excluded by its id, or not yet known."""
+        self.raw.pop(CHILD).unlink()
+        for name in ("sessions.jsonl", "departed.jsonl"):
+            path = self.wp["work"] / name
+            rows = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+            path.write_text("".join(x for x in rows if CHILD not in x), encoding="utf-8")
+        for path in self.wp["pathhits_dir"].glob(f"*{CHILD[:13]}*"):
+            path.unlink()
+        self.rules(ids=[CHILD[:13]], cwd="")
+        self.assert_neutral()
+        self.rules()
+        self.assertIn("findings are not searched", self.found("zqhidden"))
+        self.assert_neutral()
+
+    def test_the_hint_stays_when_nothing_is_withheld(self):
+        for cwd in ("", None):  # no rule, and a rule that matches no session of this atlas
+            with self.subTest(cwd):
+                self.rules(cwd=cwd)
+                self.cli("extract")
+                plain, ranked = self.found("zqabsent"), self.found("--ranked", "amber zqabsent")
+                self.assertIn("No match for 'zqabsent' in the atlas. Don't guess a path; ask the user or", plain)
+                self.assertIn("Not in the atlas: zqabsent", ranked)
+                for out in (plain, ranked):
+                    self.assertIn(self.HINT, out)
+
+    def test_a_new_atlas_is_not_called_damaged(self):
+        """The configuration that `init` writes has a folder rule."""
+        home = self.tmp / "new"
+        for argv in (["init", "--home", str(home)], ["--config", str(home / "config.toml"), "find", "amber"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(argv), 0)
+        self.assertIn("no session index yet", out.getvalue())
+        self.assertIn("run refresh", out.getvalue())
+        self.assertNotIn("damaged", out.getvalue())
+
+    def test_a_folder_without_an_index_is_not_called_new(self):
+        self.wp["sessions_index"].unlink()
+        self.assertIn("missing or damaged", self.found())
 
 
 if __name__ == "__main__":

@@ -151,6 +151,10 @@ Excluding hides a session from the commands. **It is not a deletion and not a pr
 If the session index is missing or damaged while a rule is active, `find` does not search sessions or stored paths, and says
 so. Run `refresh` to rebuild it. Findings whose session cannot be judged after that stay held back, with a warning.
 
+When an exclusion withholds something known to the atlas, a `find` without a match says "in what this search covers" and
+does not suggest searching the filesystem. The wording does not depend on whether withheld text contains the words. An
+excluded session that was never indexed or cited leaves no record, so `find` then prints the usual hint.
+
 To remove the content:
 
 1. Run `refresh`. "Kept text of excluded sessions" lists files and `file:line` places.

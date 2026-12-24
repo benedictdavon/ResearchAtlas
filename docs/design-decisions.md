@@ -838,6 +838,9 @@ evaluated later against this source-linked lookup. No model call, raw path argum
   sessions and no stored paths, and `paths`, `read` and `check-claims` refuse. A finding that cites a session without
   any record is held back. Each case says so and names `refresh` as the way out. With no rule there is nothing to hide,
   so a hand-built folder without an index works as before.
+- **No match:** the usual hint to search the filesystem leads to the files that the commands cannot protect. `find`
+  leaves it out when an excluded session is on record, a finding is left out, or the index cannot be trusted. This never
+  depends on a match in withheld text, which the wording would otherwise give away.
 - **Damaged records:** a line that cannot be read, an index that lost rows for which other generated files exist, or a
   missing index beside `departed.jsonl`. `extract` cannot restore such evidence. If a cited session is unknown after
   that, its findings stay held back and `extract` warns, until the record is restored or `departed.jsonl` is deleted.

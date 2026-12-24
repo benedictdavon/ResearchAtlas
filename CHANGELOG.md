@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
   date in the text (D61).
 - With an exclusion rule active and the session index missing or damaged, `find` no longer searches sessions and stored
   paths, and `paths` refuses, instead of ignoring the rule (D61).
+- When an exclusion withholds something, a `find` without a match no longer suggests searching the filesystem, and says
+  "in what this search covers" instead of "in the atlas". A new atlas is not called damaged (D61).
 - `tool-result` no longer returns tool calls of a subagent or fork whose parent is excluded by `exclude_cwd`, and
   `exclude_ids` works in any letter case (D61).
 - Prompts that T3 Code writes itself (delegated-task results, pull request updates, restart notices) no longer

@@ -122,17 +122,27 @@ SOURCE_LABELS = {"stale": "source stale", "gone": "source no longer indexed"}
 HIDDEN = {"excluded", "unknown"}  # states of a cited session whose findings are never shown (D61)
 
 
-def unchecked_findings(folder, sources):
-    """Number of findings held back only because the exclusion rules cannot be applied to them yet."""
-    count = 0
+def withheld_findings(folder, sources):
+    """(findings held back only because the exclusion rules cannot be applied to them yet, any finding is left out)"""
+    count, left_out = 0, False
     for md in folder.glob("*.md") if folder.is_dir() and not sources.sure else []:
         whole = sources.file_state(md.name)
+        left_out |= whole in HIDDEN
         lines = md.read_text(encoding="utf-8", errors="replace").splitlines() if whole != "excluded" else []
         for line in lines:
             if line.startswith("- ") and "[" in line:
                 states = sources.line_states(line) | {whole}
+                left_out |= bool(states & HIDDEN)
                 count += "unknown" in states and "excluded" not in states
-    return count
+    return count, left_out
+
+
+def no_match_words(withheld):
+    """(where was searched, what to do) for a search without a match. The filesystem holds the text that an exclusion
+    withholds from this search, so the advice then ends with the user (D61)."""
+    if withheld:
+        return "what this search covers", "Don't guess a path; ask the user."
+    return "the atlas", "Don't guess a path; ask the user or search the filesystem."
 
 
 def find_findings(folder, words, home, sources=None):
@@ -434,18 +444,25 @@ def cmd_find(cfg, args):
     know = rank_knowledge(kdir, words, cfg["home"], stats) if ranked else find_knowledge(kdir, words, cfg["home"])
     sources, folder = Sources(cfg), findings_dir(cfg)
     hidden = sources.hidden_files()
-    if sources.blind:
+    new_atlas = sources.blind and not (wp["work"].is_dir() and any(wp["work"].iterdir()))
+    if new_atlas:
+        print("note: this atlas has no session index yet. Sessions and stored paths are not searched; run refresh.")
+    elif sources.blind:
         print(
             "note: the session index is missing or damaged, so the exclusion rules cannot be applied. Sessions and "
             "stored paths are not searched; run refresh."
         )
     elif sources.newly_excluded:
         print("note: the exclusion rules changed after the last extract; run refresh. Stored paths are not searched.")
-    if held := unchecked_findings(folder, sources):
+    held, left_out = withheld_findings(folder, sources)
+    if held:
         print(
             f"note: {held} findings are not searched until the exclusion rules can be checked; run refresh and see its "
             "warnings."
         )
+    # Never derived from a match in withheld text: the wording would give the match away.
+    withheld = left_out or bool(sources.excluded) or (sources.blind and not new_atlas)
+    where, advice = no_match_words(withheld)
     # A successful paths rebuild clears this marker. Do not surface old paths during recovery, or paths that may come
     # from a session excluded since.
     current = not ((wp["work"] / ".paths-dirty").exists() or sources.newly_excluded or sources.blind)
@@ -462,14 +479,11 @@ def cmd_find(cfg, args):
     logged = find_findings(folder, words, cfg["home"], sources)
     complete = sum(not lacks for *_, lacks in logged)
     if not (know or paths or sess or complete):
-        print(
-            f"No match for {'all of ' if logged else ''}'{' '.join(args.term)}' in the atlas. "
-            "Don't guess a path; ask the user or search the filesystem."
-        )
+        print(f"No match for {'all of ' if logged else ''}'{' '.join(args.term)}' in {where}. {advice}")
         if not logged:
             return 0
     shown_words = query_tokens(words) if ranked else words
-    lacks = coverage_report(stats, query_tokens(words), paths_file, bool(paths)) if ranked else no_label
+    lacks = coverage_report(stats, query_tokens(words), paths_file, bool(paths), withheld) if ranked else no_label
     if know:
         order = "BM25, best first" if ranked else "best first"
         print(f"== knowledge: {len(know)} matching sections ({order})")
@@ -530,7 +544,7 @@ def path_vocabulary(path, terms):
     return set(terms) & {t for r in read_jsonl(path) for t in tokens(r.get("path") or "")}
 
 
-def coverage_report(stats, terms, paths_file, full_path_hit):
+def coverage_report(stats, terms, paths_file, full_path_hit, withheld=False):
     """Ranked mode: say which query words occur nowhere in the atlas and whether any single result holds them all,
     and return a function that labels each printed hit with the words it lacks (D32).
 
@@ -542,10 +556,11 @@ def coverage_report(stats, terms, paths_file, full_path_hit):
     absent = [t for t in terms if t not in vocabulary]
     complete = full_path_hit or stats.get("complete", False)
     if absent:
+        where, advice = no_match_words(withheld)
         print(
-            f"Not in the atlas: {', '.join(absent)} (no knowledge section, path or session message contains "
+            f"Not in {where}: {', '.join(absent)} (no knowledge section, path or session message contains "
             f"{'it' if len(absent) == 1 else 'them'}). The results below match only the other words, so they are "
-            "probably not what you asked for. Don't guess a path; ask the user or search the filesystem."
+            f"probably not what you asked for. {advice}"
         )
     elif not complete:
         print(

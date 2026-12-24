@@ -211,7 +211,8 @@ Two experimental options change the knowledge and session groups (D30). Without 
     The hits that follow match only the other words. Don't guess a path from them.
   - `No single section, path or message contains all of: ...` when every word occurs somewhere but never together.
   - `[lacks: word]` after each knowledge section or session message that misses a query word.
-  Without `--ranked`, a query with no all-words match still prints `No match ...`.
+  Without `--ranked`, a query with no all-words match still prints `No match ...`. When an exclusion withholds
+  something, both messages say `what this search covers` instead of `the atlas` (D61).
 - `--per-session 1` (the default) uses the legacy search, which also counts the header block above a transcript's
   first message; `--per-session 2` or more skips it. A transcript that matches only in its header therefore shows up
   at 1 and not at 2.
