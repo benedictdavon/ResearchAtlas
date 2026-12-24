@@ -66,7 +66,7 @@ plus a metadata index. Per-source parsing rules: [transcript-formats.md](transcr
   error in `sessions.jsonl`, and is re-parsed on the next run. The run then exits `1` (D36).
 
 Output (under `work/<project>/`, see [architecture.md](architecture.md#data-files)): `sessions/<source>_<id>.md`,
-`sessions.jsonl`, `pathhits/`, `unselected.jsonl`, and a summary on stdout.
+`sessions.jsonl`, `pathhits/`, `unselected.jsonl`, `departed.jsonl`, and a summary on stdout.
 
 ## `paths`
 
@@ -101,13 +101,17 @@ listed under "Transcript diagnostics" on every run (D35).
    "Changed since review" as `<source>:<short id>  <start>  <kind>  sha=<12 hex>  <title>`, each followed by its
    condensed file. Then "Atlas feedback in these sessions": lines where a session that consulted the atlas called
    something in it wrong or stale.
+   Last, "Kept text of excluded sessions": findings files, and lines in findings, knowledge pages, handovers or facts, that
+   come from or cite a session excluded by the configuration. `find` skips such findings but shows the curated notes.
+   All of it stays readable on disk; nothing is moved or deleted (D61).
 2. **Cited paths.** Re-verifies every path cited in `knowledge/*.md` and lists those now `missing` or
    `unreachable`, with the `file:line` that cites them. `--no-verify-cited` skips this. A cited path is a backtick
    span, with any text from ` (` on removed and cut at the first space (unless the space starts a ` HH:MM:SS`
    time). Spans containing `<>{}*` or template tokens (`YYYY`, `HH:MM:SS`, `HHMMSS`) are ignored, spans starting
    with an abbreviation key are expanded, and spans marked `✗` are skipped as known-missing. A span in double
    quotes (`` `"C:\Lab Data\x.csv"` ``) is one path, spaces included. Windows paths are compared without regard to
-   case or slash direction (D37).
+   case or slash direction (D37). Then the paths in findings: counts by state, and those that were there and are missing
+   or unreachable for the first time since the last refresh (D61).
 3. **New paths.** Existing paths that weren't in `paths.jsonl` before this refresh, used in at least
    `[knowledge].new_path_min_sessions` sessions, and not under a cited path; caches such as `.git` and
    `__pycache__` are skipped. Top 30 (D18).
@@ -159,8 +163,10 @@ researchatlas check-claims FILE
 
 Checks one findings or claims file written by an agent, and rewrites it with fresh path statuses.
 
-- Each path in a `paths:` field gets `✓exists`, `✗missing` or `?…` from the last `paths` or `refresh` run. A relative
-  path is looked up in the session's folder and the project roots below it, and is marked only when it exists there.
+- Each path in a `paths:` field gets the result and time of its last check by `paths` or `refresh`: `✓existed <time>`,
+  `✗missing <time>` or `?unreachable <time>`; `?unchecked` when there was none. The mark describes that moment, not now.
+  A relative path is looked up in the session's folder and the project roots below it, and is marked only when it
+  existed there (D61).
 - Reported on stderr: a finding without a citation, a session that is not indexed, a date or line number that does not
   match the session, and text shaped like a password, key or token. The secret itself is never printed.
 
@@ -182,8 +188,12 @@ Case-insensitive search in four groups, each limited to `N` results (default 10)
    first: a rare word counts more than a common one, a word that only the session title has counts a little, and word
    endings such as `-s` and `-ing` are ignored. `[lacks: word]` names the words a finding does not have. When nothing in
    the atlas has every word, the output starts with `No match for all of ...`: read those findings as leads, not as an
-   answer (D60).
-3. **Paths:** `paths.jsonl`, existing paths first, then by number of sessions.
+   answer (D60). Findings of excluded sessions are not searched. Each path shows its last
+   check, `[last checked <time>: existed | missing | unreachable | not found]`, or `[unchecked]`: look again before using
+   it. `later checks incomplete` means that not every folder of a relative path was looked at since. Files on a drive
+   that is not mounted usually read as `missing`.
+   `[source stale]` and `[source no longer indexed]` say that the session cannot be opened as it was (D61).
+3. **Paths:** `paths.jsonl`, paths that existed at the last check first, then by number of sessions. `checked=` is when the status was found.
 4. **Sessions:** condensed transcripts, matched per message and aggregated per file. These are leads, not
    verified facts.
 
@@ -201,7 +211,8 @@ Two experimental options change the knowledge and session groups (D30). Without 
     The hits that follow match only the other words. Don't guess a path from them.
   - `No single section, path or message contains all of: ...` when every word occurs somewhere but never together.
   - `[lacks: word]` after each knowledge section or session message that misses a query word.
-  Without `--ranked`, a query with no all-words match still prints `No match ...`.
+  Without `--ranked`, a query with no all-words match still prints `No match ...`. When an exclusion withholds
+  something, both messages say `what this search covers` instead of `the atlas` (D61).
 - `--per-session 1` (the default) uses the legacy search, which also counts the header block above a transcript's
   first message; `--per-session 2` or more skips it. A transcript that matches only in its header therefore shows up
   at 1 and not at 2.

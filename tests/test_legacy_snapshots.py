@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_atlas import TempAtlasCase, dump_jsonl  # noqa: E402
+from test_atlas import TempAtlasCase, dump_jsonl, make_config  # noqa: E402
 
 from atlaslib.cli import main  # noqa: E402
 from atlaslib.core import work_paths  # noqa: E402
@@ -62,6 +62,8 @@ QUERIES = [
 
 
 def build(case):
+    # There is no session index before the ledger block, so no exclusion rule may be active (D61).
+    case.cfg, case.cfg_path = make_config(case.tmp, exclude_cwd=())
     kdir = case.cfg["project"]["knowledge_dir"]
     kdir.mkdir(parents=True, exist_ok=True)
     # Fixtures are written with LF on every host so byte counts and digests match the golden file.

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from atlaslib import publication
 from atlaslib.core import strip_nul_padding, under, work_paths
+from atlaslib.provenance import Sources
 from atlaslib.sources.claude import scoped_agent_id
 from atlaslib.sources.codex import session_identity
 from atlaslib.transcript_io import ZSTD_HINT, decoded, is_compressed, plain_name, zstd_available
@@ -318,7 +319,7 @@ def _excluded_sessions(cfg, rows):
 def _selected_sessions(cfg, rows, roots):
     candidates = []
     identities = set()
-    excluded = _excluded_sessions(cfg, rows)
+    excluded = _excluded_sessions(cfg, rows) | Sources(cfg).excluded  # also folder rules on a parent (D61)
     for row in rows:
         source = row.get("source")
         if source not in ("codex", "claude") or not _in_project(row, cfg):

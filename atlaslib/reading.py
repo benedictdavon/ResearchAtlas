@@ -8,6 +8,7 @@ import re
 import sys
 
 from atlaslib.core import read_jsonl, work_paths
+from atlaslib.provenance import Sources
 from atlaslib.review import (
     condensed_body,
     condensed_file,
@@ -267,6 +268,11 @@ def split_parts(lines, limit=PART_CHARS):
 def cmd_read(cfg, args):
     """Print one session: the shorter view, the full text, a line range or only what a review has not covered."""
     rec = find_session(cfg, args.session)
+    sources = Sources(cfg)
+    if sources.blind:
+        raise ValueError("the session index is damaged, so the exclusion rules cannot be applied; run refresh")
+    if (rec["source"], rec["id"]) in sources.newly_excluded:
+        raise ValueError(f"{args.session} is excluded by the configuration; run refresh to remove it from the index")
     with open(condensed_file(rec, cfg["home"]), encoding="utf-8", newline="") as fh:
         text = fh.read()
     lines = text.split("\n")

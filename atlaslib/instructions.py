@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from atlaslib.core import USER_LABELS, under, work_paths
+from atlaslib.core import USER_LABELS, id_matches, under, work_paths
 from atlaslib.extract import extract_fingerprint
 
 SUBJECT = re.compile(
@@ -105,7 +105,7 @@ def indexed_user_sections(
                 or row.get("selected_by") != "cwd"
                 or not under(row.get("cwd"), roots)
                 or any(under(row.get("cwd"), (excluded,)) for excluded in excluded_roots)
-                or any(isinstance(row.get("id"), str) and row["id"].startswith(prefix) for prefix in excluded_ids)
+                or (isinstance(row.get("id"), str) and id_matches(row["id"], excluded_ids))
             ):
                 continue
             if row.get("stale") or row.get("fingerprint") != expected:

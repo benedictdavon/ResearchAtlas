@@ -371,6 +371,11 @@ def scan_obj(obj, rx, hits):
             scan_obj(v, rx, hits)
 
 
+def id_matches(value, prefixes):
+    """True if a session id starts with one of the configured prefixes, in any letter case."""
+    return bool(value) and any(value.lower().startswith(p.lower()) for p in prefixes)
+
+
 def under(path, prefixes):
     """True if path equals or lies under one of the prefixes, by flavor-aware comparison keys on component
     boundaries (D37). Relative or malformed paths are never under anything; POSIX keeps exact-case comparison."""
