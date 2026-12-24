@@ -172,6 +172,8 @@ repo's `AGENTS.md`:
 For <project> data locations and research history, read
 ~/.researchatlas/projects/<project>/knowledge/INDEX.md before guessing paths or asking the user.
 Search with: researchatlas find <words>
+Start with a few exact words. If that finds nothing useful, search again with related words added: logged findings
+match any of the words, the other groups need all of them.
 ```
 
 ### Copilot chats from a Windows PC (optional)

@@ -63,8 +63,8 @@ sessions. Future agents will read it to find datasets, paths and research histor
      objective and asks for it. Do not reconstruct active tasks from old transcripts: a job a session saw "running"
      is an old observation. Write `unknown` for what you cannot verify. Never create handovers for other agents.
    - `INDEX.md`, written last, ≤ ~60 lines: what each file holds, the main datasets at a glance, path
-     abbreviations, how to search (`researchatlas find <words>`, `grep -n`), and when to run `researchatlas
-     refresh`.
+     abbreviations, how to search (`researchatlas find <words>`, `grep -n`; when a few exact words find nothing
+     useful, add related words, because findings match any of them), and when to run `researchatlas refresh`.
 
    Use path abbreviations from `[knowledge].abbreviations` for long prefixes. One entry per dataset or experiment;
    when a newer result replaces an older one, keep both and mark the old one superseded, with date and reason.
