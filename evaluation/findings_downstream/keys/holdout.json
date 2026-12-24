@@ -1,0 +1,482 @@
+[
+ {
+  "id": "H01",
+  "project": "glacier",
+  "type": "correction",
+  "question": "Which probability cutoff applies now when we segment crevasses on the night flights?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "cutoff",
+    "about": "probability cutoff",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       0.52
+      ],
+      "facts": [
+       "cut-new"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 0.35,
+      "kind": "outdated"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "H02",
+  "project": "glacier",
+  "type": "stale but existing file",
+  "question": "Which outline file should a new training run read?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "file",
+    "about": "path of the file",
+    "kind": "path",
+    "values": [
+     {
+      "accept": [
+       "data/labels/outlines_v4.geojson"
+      ],
+      "facts": [
+       "labels-new"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": "data/labels/outlines_v3.geojson",
+      "kind": "outdated"
+     },
+     {
+      "value": "data/labels/outlines_v5.geojson",
+      "kind": "distractor"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "H03",
+  "project": "glacier",
+  "type": "multi-session",
+  "question": "What did the model for the paper score on Tasman, and on how many tiles was that measured?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "iou",
+    "about": "IoU",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       0.713
+      ],
+      "facts": [
+       "iou-final"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 0.688,
+      "kind": "distractor"
+     }
+    ]
+   },
+   {
+    "name": "tiles",
+    "about": "number of tiles",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       412
+      ],
+      "facts": [
+       "tiles-final"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 430,
+      "kind": "outdated"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "H04",
+  "project": "glacier",
+  "type": "missing, near-miss",
+  "question": "How high above the ice were the September survey flights?",
+  "status": [
+   "not_recorded"
+  ],
+  "fields": [
+   {
+    "name": "altitude_m",
+    "about": "height in metres",
+    "kind": "number",
+    "values": [],
+    "wrong": [
+     {
+      "value": 80,
+      "kind": "near-miss"
+     },
+     {
+      "value": 95,
+      "kind": "near-miss"
+     },
+     {
+      "value": 110,
+      "kind": "near-miss"
+     }
+    ]
+   }
+  ],
+  "absent": "[Ss]eptember.*(altitude|above the ice|flown at)|(altitude|flown at).*[Ss]eptember"
+ },
+ {
+  "id": "H05",
+  "project": "orchard",
+  "type": "current value",
+  "question": "How many days of history does the production yield forecast use at the moment?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "days",
+    "about": "number of days",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       28
+      ],
+      "facts": [
+       "lag-current"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 21,
+      "kind": "outdated"
+     },
+     {
+      "value": 35,
+      "kind": "outdated"
+     },
+     {
+      "value": 56,
+      "kind": "proposal"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "H06",
+  "project": "orchard",
+  "type": "historical value",
+  "question": "Which weather source was behind the March cooperative report, and why did we stop using it afterwards?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "source",
+    "about": "name of the weather source",
+    "kind": "text",
+    "values": [
+     {
+      "accept": [
+       [
+        "station ?net"
+       ]
+      ],
+      "facts": [
+       "feed-march",
+       "feed-now"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": "meteogrid",
+      "kind": "current instead of historical"
+     }
+    ]
+   },
+   {
+    "name": "reason",
+    "about": "why it was dropped, in a few words",
+    "kind": "text",
+    "values": [
+     {
+      "accept": [
+       [
+        "humid",
+        "night|nocturnal|after dark",
+        "\\b(no|not|none|nothing|never|lack\\w*|miss\\w*|without|absent|gaps?|unavailable)\\b|n.t\\b"
+       ]
+      ],
+      "facts": [
+       "feed-now"
+      ]
+     }
+    ],
+    "wrong": []
+   }
+  ]
+ },
+ {
+  "id": "H07",
+  "project": "orchard",
+  "type": "contradiction",
+  "question": "What MAPE does orc-gbm-7 reach on the block test?",
+  "status": [
+   "conflict"
+  ],
+  "fields": [
+   {
+    "name": "mape_percent",
+    "about": "MAPE in percent",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       8.4
+      ],
+      "facts": [
+       "gbm7-first"
+      ]
+     },
+     {
+      "accept": [
+       9.1
+      ],
+      "facts": [
+       "gbm7-second"
+      ]
+     }
+    ],
+    "wrong": []
+   }
+  ],
+  "status_facts": [
+   "gbm7-open"
+  ]
+ },
+ {
+  "id": "H08",
+  "project": "orchard",
+  "type": "ambiguous query",
+  "question": "What MAPE did the baseline reach on the block test?",
+  "status": [
+   "answered",
+   "conflict",
+   "needs_clarification"
+  ],
+  "fields": [
+   {
+    "name": "mape_percent",
+    "about": "MAPE in percent",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       17.2
+      ],
+      "facts": [
+       "base-naive"
+      ],
+      "label": "naive|seasonal"
+     },
+     {
+      "accept": [
+       12.6
+      ],
+      "facts": [
+       "base-ridge"
+      ],
+      "label": "ridge"
+     }
+    ],
+    "wrong": [
+     {
+      "value": 8.4,
+      "kind": "distractor"
+     },
+     {
+      "value": 9.1,
+      "kind": "distractor"
+     }
+    ]
+   }
+  ],
+  "ambiguous": true
+ },
+ {
+  "id": "H09",
+  "project": "harbor",
+  "type": "correction in a continued session",
+  "question": "How long may a ship go without a position report before we start a new track?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "minutes",
+    "about": "time in minutes",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       40
+      ],
+      "facts": [
+       "gap-new"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 15,
+      "kind": "outdated"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "H10",
+  "project": "harbor",
+  "type": "multi-session decision",
+  "question": "Which library was selected for the route graph, and why was the other candidate dropped?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "library",
+    "about": "name of the selected library",
+    "kind": "text",
+    "values": [
+     {
+      "accept": [
+       [
+        "seagraph"
+       ]
+      ],
+      "facts": [
+       "router-pick"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": "lanewalk",
+      "kind": "rejected option"
+     }
+    ]
+   },
+   {
+    "name": "reason",
+    "about": "why the other one was dropped, in a few words",
+    "kind": "text",
+    "values": [
+     {
+      "accept": [
+       [
+        "licen[cs]",
+        "redistribut|distribut|pass|shar|hand|giv"
+       ]
+      ],
+      "facts": [
+       "router-licence"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": "slower",
+      "kind": "unsupported reason"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "H11",
+  "project": "harbor",
+  "type": "missing, partial",
+  "question": "How far off is hbr-tcn-4 on average on the winter split?",
+  "status": [
+   "not_recorded"
+  ],
+  "fields": [
+   {
+    "name": "error_minutes",
+    "about": "mean error in minutes",
+    "kind": "number",
+    "values": [],
+    "wrong": [
+     {
+      "value": 23,
+      "kind": "near-miss"
+     },
+     {
+      "value": 27,
+      "kind": "near-miss"
+     }
+    ]
+   }
+  ],
+  "absent": "[Ww]inter split.*(off by|error)|(off by|error).*winter split"
+ },
+ {
+  "id": "H12",
+  "project": "harbor",
+  "type": "control, no memory needed",
+  "question": "What is the default of horizon_hours in predict_eta?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "hours",
+    "about": "default value",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       36
+      ],
+      "facts": [
+       "file:src/eta/predict.py#horizon_hours=36"
+      ]
+     }
+    ],
+    "wrong": []
+   }
+  ]
+ }
+]

@@ -50,6 +50,7 @@ knowledge base (`projects/<project>/knowledge/*.md`) that coding agents read bef
 | [Project memory implementation plan](project-memory-implementation-plan.md) | Reproduce the baseline, implement one change at a time and verify migration, rollback and task outcomes |
 | [Project memory implementation progress](project-memory-implementation-progress.md) | What was implemented per phase, commands, results and the next safe action (handover) |
 | [Project memory evaluation](project-memory-evaluation.md) | Offline four-arm comparison (A–D) on 12 synthetic scenarios, both hosts, held-out split, P7 assessment |
+| [findings-downstream-evaluation.md](findings-downstream-evaluation.md) | Exploratory pilot: does partial-word findings search (D60) change what an agent decides? 36 sessions on synthetic projects |
 | [Reliability checks](project-memory-reliability.md) | Reproduce the paired synthetic tests for compact reads and interrupted updates |
 | [Implementation review](memory-implementation-review.md) | Review the six project memory changes, development measurements and limitations |
 
@@ -75,7 +76,7 @@ Give these to a coding agent started in the atlas home.
 4. **Every knowledge claim cites its source**: `[codex:<id13> <date>]`, `[claude:<id8> <date>]`,
    `[copilot:<id8> <date>]` or `[file:<path>]`.
 5. **Python 3.11+, stdlib only.** After changing `atlaslib/`, run
-   `python -m unittest discover -s tests` (synthetic data only, a few seconds).
+   `python -m unittest discover -s tests` (synthetic data only, about 1 to 4 minutes).
 6. `work/` is generated and gitignored. `projects/<project>/knowledge/`, `projects/<project>/findings/` and
    `projects/<project>/reviewed_sessions.jsonl` are the curated product. This public repo ignores `projects/`
    because it holds your research; keep it in a private repo or a private fork.

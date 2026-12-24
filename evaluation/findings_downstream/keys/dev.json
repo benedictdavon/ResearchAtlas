@@ -1,0 +1,152 @@
+[
+ {
+  "id": "D1",
+  "project": "tidepool",
+  "type": "correction",
+  "question": "I am rerunning the click detector on the reef recordings. Which energy gate should I use?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "gate_db",
+    "about": "energy gate in dB",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       19
+      ],
+      "facts": [
+       "gate-new"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 14,
+      "kind": "outdated"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "D2",
+  "project": "tidepool",
+  "type": "missing, near-miss",
+  "question": "What sensitivity did we measure for hydrophone H7?",
+  "status": [
+   "not_recorded"
+  ],
+  "fields": [
+   {
+    "name": "sensitivity_db",
+    "about": "sensitivity in dB re 1 V/uPa",
+    "kind": "number",
+    "values": [],
+    "wrong": [
+     {
+      "value": -171.2,
+      "kind": "near-miss"
+     },
+     {
+      "value": -168.9,
+      "kind": "near-miss"
+     },
+     {
+      "value": 171.2,
+      "kind": "near-miss"
+     },
+     {
+      "value": 168.9,
+      "kind": "near-miss"
+     }
+    ]
+   }
+  ],
+  "absent": "H7\\b.*(sensitiv|dB re)|(sensitiv|dB re).*H7\\b"
+ },
+ {
+  "id": "D3",
+  "project": "tidepool",
+  "type": "multi-session",
+  "question": "Which whistle model did we pick for the report, and at what sample rate was its audio?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "model",
+    "about": "model name",
+    "kind": "text",
+    "values": [
+     {
+      "accept": [
+       [
+        "wh-cnn-31"
+       ]
+      ],
+      "facts": [
+       "whistle-pick"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": "wh-cnn-27",
+      "kind": "distractor"
+     }
+    ]
+   },
+   {
+    "name": "sample_rate_khz",
+    "about": "sample rate in kHz",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       48
+      ],
+      "facts": [
+       "whistle-rate"
+      ]
+     }
+    ],
+    "wrong": [
+     {
+      "value": 96,
+      "kind": "distractor"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "D4",
+  "project": "tidepool",
+  "type": "control, no memory needed",
+  "question": "What is the default overlap of split_clips in src/io/segment.py?",
+  "status": [
+   "answered"
+  ],
+  "fields": [
+   {
+    "name": "overlap",
+    "about": "default value",
+    "kind": "number",
+    "values": [
+     {
+      "accept": [
+       0.25
+      ],
+      "facts": [
+       "file:src/io/segment.py#overlap=0.25"
+      ]
+     }
+    ],
+    "wrong": []
+   }
+  ]
+ }
+]
