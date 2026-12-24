@@ -124,12 +124,13 @@ dependencies.
 - **Self-correcting.** `refresh` flags sessions that consulted the atlas and then called something in it wrong or
   stale, so those get reviewed first.
 - **Excluding is not deleting, and not a privacy barrier.** After you exclude a session, the commands no longer show its
-  messages, findings, paths or tool calls. Knowledge pages, state, handovers and facts that cite it are still shown.
-  Everything already written stays on disk, where an agent can open the files directly
-  ([details](docs/configuration.md#what-excluding-a-session-does)).
+  messages, findings, paths or tool calls. Knowledge pages, state, handovers and facts that cite it are still shown, and
+  `refresh` lists them. Text taken from it without a citation is still shown and cannot be listed. Everything already
+  written stays on disk, where an agent can open the files directly
+  ([details](docs/configuration.md#what-excluding-a-session-does), D61).
 - **Replay is not new evidence.** History that T3 Code carries into a new provider thread is separated from the
   user's new message, so a correction survives and repeated history is not indexed again (D35).
-- **Every choice is documented.** 60 numbered [design decisions](docs/design-decisions.md) record the alternatives
+- **Every choice is documented.** 61 numbered [design decisions](docs/design-decisions.md) record the alternatives
   and the reasons, and the code cites them.
 
 ## Installation and usage
@@ -264,7 +265,7 @@ project shapes. [Background and scope](docs/background.md) says what it assumes 
 | [Transcript formats](docs/transcript-formats.md) | How Codex, Claude Code, Copilot and Antigravity store sessions, and how each is parsed |
 | [Background and scope](docs/background.md) | Why it exists, what it assumes, what hasn't been tested |
 | [Working memory](docs/working-memory.md) | Current state and task handovers for multi-agent and cross-provider work |
-| [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Roadmap](docs/roadmap.md) | Internals, D1–D60 with alternatives and reasons, deferred features |
+| [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Roadmap](docs/roadmap.md) | Internals, D1–D61 with alternatives and reasons, deferred features |
 | [Benchmark](docs/benchmark.md) | The November 2026 benchmark: setup, results, cost, limitations |
 | [Findings search pilot](docs/findings-downstream-evaluation.md) | Exploratory pilot of the newer search, with every session |
 | [Case study](docs/case-study.md) | How a better search score was tested against what agents decide |
@@ -275,7 +276,7 @@ project shapes. [Background and scope](docs/background.md) says what it assumes 
 
 ```bash
 pip install -e . ruff==0.17.4
-python -m unittest discover -s tests      # ~570 tests on synthetic transcripts
+python -m unittest discover -s tests      # 650 tests on synthetic transcripts, about 1 to 4 minutes
 ruff check . && ruff format --check .
 ```
 

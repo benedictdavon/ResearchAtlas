@@ -117,10 +117,17 @@ Reading the code for this test turned up two problems that matter more than two 
 2. **Old file checks looked current.** A path marked as existing kept that mark, without a date, after the file was
    deleted.
 
-A separate change addresses both. It was still under review when this was written. To check it, a test plants marker
+A separate change addresses both. It is merged
+([pull request 8](https://github.com/benedictdavon/ResearchAtlas/pull/8), decision D61). To check it, a test plants marker
 words in excluded sessions and runs the commands that print session data. It caught a third leak in the first fix.
 Independent reviews then found more: a missing index file switched the rule off, and the test itself had taken refused
 commands for clean ones. Each defect became a test before it was fixed.
+
+It was checked in two ways:
+
+- **Synthetic, in public CI:** 650 tests on Linux, macOS and Windows.
+- **Private, only on my computer:** a redirected copy of a selected subset of my own atlas passed. Real cited paths, saved
+  reviews, Antigravity and Copilot data, and migration at the same absolute paths were not tested.
 
 File checks now carry their time and read "last checked at …: existed". They describe that moment, never the present.
 
@@ -128,7 +135,8 @@ File checks now carry their time and read "last checked at …: existed". They d
 
 - **The files.** Excluded findings stay on disk. In the pilot, 28 of the 33 sessions that needed memory opened or searched
   findings files directly, not only through the search command.
-- **Curated notes.** Knowledge pages and facts that cite an excluded session are still shown.
+- **Curated notes.** Knowledge pages, state, handovers and facts that cite an excluded session are still shown. Text taken
+  from it without a citation is too, and no command can list it.
 - **Old orphans.** If a session left the index before the fix, its folder was never recorded, so a folder rule cannot
   reach it.
 

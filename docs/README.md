@@ -76,7 +76,7 @@ Give these to a coding agent started in the atlas home.
 4. **Every knowledge claim cites its source**: `[codex:<id13> <date>]`, `[claude:<id8> <date>]`,
    `[copilot:<id8> <date>]` or `[file:<path>]`.
 5. **Python 3.11+, stdlib only.** After changing `atlaslib/`, run
-   `python -m unittest discover -s tests` (synthetic data only, a few seconds).
+   `python -m unittest discover -s tests` (synthetic data only, about 1 to 4 minutes).
 6. `work/` is generated and gitignored. `projects/<project>/knowledge/`, `projects/<project>/findings/` and
    `projects/<project>/reviewed_sessions.jsonl` are the curated product. This public repo ignores `projects/`
    because it holds your research; keep it in a private repo or a private fork.
