@@ -1358,6 +1358,11 @@ class AtlasFeedbackTests(unittest.TestCase):
 
 
 class FindTests(TempAtlasCase):
+    def setUp(self):
+        """Hand-built folders without a session index, which work only while no exclusion rule is active (D61)."""
+        super().setUp()
+        self.cfg, self.cfg_path = make_config(self.tmp, exclude_cwd=())
+
     def run_find(self, *terms):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

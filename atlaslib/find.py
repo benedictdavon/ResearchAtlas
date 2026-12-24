@@ -20,7 +20,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from atlaslib.claims import citation_date, claim_folders, dated_paths, stored_checks
 from atlaslib.core import read_jsonl, work_paths
+from atlaslib.provenance import Sources
 
 FIND_WIDTH = 200  # max chars of one matched line shown
 LINES_PER_SECTION = 3  # best matching lines shown under a knowledge section
@@ -116,23 +118,51 @@ def stem(word):
 
 
 TITLE_CREDIT = 0.3  # for a word that only the session title has
+SOURCE_LABELS = {"stale": "source stale", "gone": "source no longer indexed"}
+HIDDEN = {"excluded", "unknown"}  # states of a cited session whose findings are never shown (D61)
 
 
-def find_findings(folder, words, home):
+def withheld_findings(folder, sources):
+    """(findings held back only because the exclusion rules cannot be applied to them yet, any finding is left out)"""
+    count, left_out = 0, False
+    for md in folder.glob("*.md") if folder.is_dir() and not sources.sure else []:
+        whole = sources.file_state(md.name)
+        left_out |= whole in HIDDEN
+        lines = md.read_text(encoding="utf-8", errors="replace").splitlines() if whole != "excluded" else []
+        for line in lines:
+            if line.startswith("- ") and "[" in line:
+                states = sources.line_states(line) | {whole}
+                left_out |= bool(states & HIDDEN)
+                count += "unknown" in states and "excluded" not in states
+    return count, left_out
+
+
+def no_match_words(withheld):
+    """(where was searched, what to do) for a search without a match. The filesystem holds the text that an exclusion
+    withholds from this search, so the advice then ends with the user (D61)."""
+    if withheld:
+        return "what this search covers", "Don't guess a path; ask the user."
+    return "the atlas", "Don't guess a path; ask the user or search the filesystem."
+
+
+def find_findings(folder, words, home, sources=None):
     """Logged findings that contain any of the words, best first: (rank key, file label, line, heading, text, words it
     lacks). A finding is one or two sentences, so asking for every word hides most answers (D60). Each word counts by
-    how rare it is among the findings; ties go to the newest. A word in the session title is not lacking."""
+    how rare it is among the findings; ties go to the newest citation, undated ones last. A word in the session title is
+    not lacking. With `sources`, findings of excluded sessions are left out before anything is counted (D61)."""
     words = list(dict.fromkeys(words))
     stems = {w: stem(w) for w in words if w not in STOPWORDS} or {w: w for w in words}
     rows = []
     for md in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+        if sources and sources.file_state(md.name) in HIDDEN:
+            continue
         title = heading = ""
         for n, line in enumerate(md.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
             if line.startswith("# "):
                 title = line.lower()
             elif line.startswith("## "):
                 heading = line[3:].strip()
-            elif line.startswith("- ") and heading:
+            elif line.startswith("- ") and heading and not (sources and sources.line_states(line) & HIDDEN):
                 low = line.lower()
                 rows.append((md, n, heading, line, title, {w for w, s in stems.items() if s in low}))
     df = Counter(w for row in rows for w in row[-1])
@@ -142,8 +172,8 @@ def find_findings(folder, words, home):
         if own:
             in_title = {w for w, s in stems.items() if w not in own and s in title}
             score = sum(idf[w] for w in stems if w in own) + TITLE_CREDIT * sum(idf[w] for w in stems if w in in_title)
-            date = max(re.findall(r"\d{4}-\d\d-\d\d", line), default="")
-            key = (-round(score, 6), [-ord(c) for c in date], md.name, n)
+            date = citation_date(line)
+            key = (-round(score, 6), not date, [-ord(c) for c in date], md.name, n)
             lacks = [w for w in stems if w not in own | in_title]
             hits.append((key, os.path.relpath(md, home), n, heading, line, lacks))
     hits.sort(key=lambda h: h[0])
@@ -159,15 +189,21 @@ def find_paths(path, words):
     return hits
 
 
-def published_files(sdir):
-    """Only indexed, non-stale sessions. Hand-built pre-index demo folders still work."""
+def source_label(sources, name, line):
+    """Say when the session behind a finding cannot be opened as it was."""
+    states = {sources.file_state(name), *sources.line_states(line)}
+    return "".join(f"  [{text}]" for state, text in SOURCE_LABELS.items() if state in states)
+
+
+def published_files(sdir, hidden=frozenset()):
+    """Only indexed, non-stale sessions, without the `hidden` names. Hand-built pre-index demo folders still work."""
     index = sdir.parent / "sessions.jsonl"
     if not index.exists():
         return sorted(sdir.glob("*.md"))
     names = {
         Path(r["condensed_path"]).name for r in read_jsonl(index) if r.get("condensed_path") and not r.get("stale")
     }
-    return sorted(sdir / name for name in names if (sdir / name).is_file())
+    return sorted(sdir / name for name in names - set(hidden) if (sdir / name).is_file())
 
 
 def lead_label(md, line):
@@ -182,11 +218,11 @@ def lead_label(md, line):
     return "[UNVERIFIED LEAD] " if "UNVERIFIED LEAD" in heading else ""
 
 
-def find_sessions(sdir, words, home):
+def find_sessions(sdir, words, home, hidden=frozenset()):
     """Condensed sessions with a message (### section) containing every word, most matching messages first.
     Each hit: (rank key, file label, title, n matching messages, (line no, text) of the best line)."""
     hits = []
-    for md in published_files(sdir):
+    for md in published_files(sdir, hidden):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         title = lines[0].strip()[2:] if lines and lines[0].startswith("# ") else md.stem
@@ -258,11 +294,11 @@ class BM25:
         return sum(self.idf(t) * count[t] * (BM25_K1 + 1) / (count[t] + norm) for t in terms if count[t])
 
 
-def session_messages(sdir, home, header=False):
+def session_messages(sdir, home, header=False, hidden=frozenset()):
     """(file label, title, [(start line, [(line no, text)])]) per condensed session. By default the header block
     before the first `### ` heading is not a message: it holds metadata and a title that repeats the first user
     message, and would take one of the per-session slots. `header=True` keeps it, as find_sessions does."""
-    for md in published_files(sdir):
+    for md in published_files(sdir, hidden):
         with open(md, encoding="utf-8", errors="replace") as fh:
             lines = fh.readlines()
         title = lines[0].strip()[2:] if lines and lines[0].startswith("# ") else md.stem
@@ -295,7 +331,7 @@ def record_coverage(stats, docs, terms):
         stats["vocabulary"] = stats.get("vocabulary", set()) | present
 
 
-def search_sessions(sdir, words, home, ranked=False, per_session=1, header=False, stats=None):
+def search_sessions(sdir, words, home, ranked=False, per_session=1, header=False, stats=None, hidden=frozenset()):
     """Sessions with up to `per_session` matching messages each, best first.
 
     Each hit: (rank key, file label, title, n matching messages, [(score, line no, text)] best messages first).
@@ -306,7 +342,7 @@ def search_sessions(sdir, words, home, ranked=False, per_session=1, header=False
     Ranked only: a `stats` dict receives the query terms present anywhere in the sessions (`vocabulary`) and, per
     shown message as (file label, line no), the query terms that message contains (`terms`)."""
     per_session = max(1, per_session)
-    sessions = list(session_messages(sdir, home, header))
+    sessions = list(session_messages(sdir, home, header, hidden))
     hits = []
     if ranked:
         terms = query_tokens(words)
@@ -406,26 +442,48 @@ def cmd_find(cfg, args):
     kdir = cfg["project"]["knowledge_dir"]
     stats = {} if ranked else None
     know = rank_knowledge(kdir, words, cfg["home"], stats) if ranked else find_knowledge(kdir, words, cfg["home"])
-    # A successful paths rebuild clears this marker. Do not surface old paths during recovery.
-    paths_file = wp["paths"] if not (wp["work"] / ".paths-dirty").exists() else None
+    sources, folder = Sources(cfg), findings_dir(cfg)
+    hidden = sources.hidden_files()
+    new_atlas = sources.blind and not (wp["work"].is_dir() and any(wp["work"].iterdir()))
+    if new_atlas:
+        print("note: this atlas has no session index yet. Sessions and stored paths are not searched; run refresh.")
+    elif sources.blind:
+        print(
+            "note: the session index is missing or damaged, so the exclusion rules cannot be applied. Sessions and "
+            "stored paths are not searched; run refresh."
+        )
+    elif sources.newly_excluded:
+        print("note: the exclusion rules changed after the last extract; run refresh. Stored paths are not searched.")
+    held, left_out = withheld_findings(folder, sources)
+    if held:
+        print(
+            f"note: {held} findings are not searched until the exclusion rules can be checked; run refresh and see its "
+            "warnings."
+        )
+    # Never derived from a match in withheld text: the wording would give the match away.
+    withheld = left_out or bool(sources.excluded) or (sources.blind and not new_atlas)
+    where, advice = no_match_words(withheld)
+    # A successful paths rebuild clears this marker. Do not surface old paths during recovery, or paths that may come
+    # from a session excluded since.
+    current = not ((wp["work"] / ".paths-dirty").exists() or sources.newly_excluded or sources.blind)
+    paths_file = wp["paths"] if current else None
     paths = find_paths(paths_file, words) if paths_file else []
-    if legacy:
-        sess = find_sessions(wp["sessions_dir"], words, cfg["home"])
+    if sources.blind:
+        sess = []
+    elif legacy:
+        sess = find_sessions(wp["sessions_dir"], words, cfg["home"], hidden)
     else:
         sess = search_sessions(
-            wp["sessions_dir"], words, cfg["home"], ranked=ranked, per_session=per_session, stats=stats
+            wp["sessions_dir"], words, cfg["home"], ranked=ranked, per_session=per_session, stats=stats, hidden=hidden
         )
-    logged = find_findings(findings_dir(cfg), words, cfg["home"])
+    logged = find_findings(folder, words, cfg["home"], sources)
     complete = sum(not lacks for *_, lacks in logged)
     if not (know or paths or sess or complete):
-        print(
-            f"No match for {'all of ' if logged else ''}'{' '.join(args.term)}' in the atlas. "
-            "Don't guess a path; ask the user or search the filesystem."
-        )
+        print(f"No match for {'all of ' if logged else ''}'{' '.join(args.term)}' in {where}. {advice}")
         if not logged:
             return 0
     shown_words = query_tokens(words) if ranked else words
-    lacks = coverage_report(stats, query_tokens(words), paths_file, bool(paths)) if ranked else no_label
+    lacks = coverage_report(stats, query_tokens(words), paths_file, bool(paths), withheld) if ranked else no_label
     if know:
         order = "BM25, best first" if ranked else "best first"
         print(f"== knowledge: {len(know)} matching sections ({order})")
@@ -450,14 +508,17 @@ def cmd_find(cfg, args):
             f"== findings: {complete} with every word, {len(logged) - complete} with some (from past sessions, best "
             "first; check files before relying on them)"
         )
+        known = stored_checks(cfg)
         for _, rel, n, heading, text, missing in logged[: args.limit]:
             label = f"  [lacks: {', '.join(missing)}]" if missing else ""
-            print(f"  {rel}:{n}  [{heading}]  {text[2:].strip()}{label}")
+            shown = dated_paths(text[2:].strip(), known, claim_folders(cfg, text, sources.rows))
+            print(f"  {rel}:{n}  [{heading}]  {shown}{source_label(sources, Path(rel).name, text)}{label}")
         more(len(logged), args.limit)
     if paths:
-        print(f"== paths.jsonl: {len(paths)} matching paths (existing first, most sessions first)")
+        print(f"== paths.jsonl: {len(paths)} matching paths (existing at the last check first, then most sessions)")
         for r in paths[: args.limit]:
-            print(f"  {r.get('path')}  status={r.get('status')} n_sessions={r.get('n_sessions')}")
+            checked = r.get("checked_at") or "never"  # the status is what that check found, not what is there now
+            print(f"  {r.get('path')}  status={r.get('status')} checked={checked} n_sessions={r.get('n_sessions')}")
         more(len(paths), args.limit)
     if sess:
         order = "BM25, best message first" if ranked else "most matches first"
@@ -483,7 +544,7 @@ def path_vocabulary(path, terms):
     return set(terms) & {t for r in read_jsonl(path) for t in tokens(r.get("path") or "")}
 
 
-def coverage_report(stats, terms, paths_file, full_path_hit):
+def coverage_report(stats, terms, paths_file, full_path_hit, withheld=False):
     """Ranked mode: say which query words occur nowhere in the atlas and whether any single result holds them all,
     and return a function that labels each printed hit with the words it lacks (D32).
 
@@ -495,10 +556,11 @@ def coverage_report(stats, terms, paths_file, full_path_hit):
     absent = [t for t in terms if t not in vocabulary]
     complete = full_path_hit or stats.get("complete", False)
     if absent:
+        where, advice = no_match_words(withheld)
         print(
-            f"Not in the atlas: {', '.join(absent)} (no knowledge section, path or session message contains "
+            f"Not in {where}: {', '.join(absent)} (no knowledge section, path or session message contains "
             f"{'it' if len(absent) == 1 else 'them'}). The results below match only the other words, so they are "
-            "probably not what you asked for. Don't guess a path; ask the user or search the filesystem."
+            f"probably not what you asked for. {advice}"
         )
     elif not complete:
         print(

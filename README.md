@@ -46,9 +46,9 @@ $ researchatlas find labels
       :10  - **Current:** `BS/data/labels/v2/labels.csv` ✓ 2026-03-16, columns `clip,species`. [claude:8d2f4c1a 2026-03-09]
       :11  - **Superseded:** `BS/data/labels/v1/labels.csv` ✗ 2026-03-16, removed after the `site_b` relabel.
   ...
-== paths.jsonl: 2 matching paths (existing first, most sessions first)
-  /tmp/atlas-demo/research/birdsong/data/labels/v2/labels.csv  status=exists n_sessions=1
-  /tmp/atlas-demo/research/birdsong/data/labels/v1/labels.csv  status=missing n_sessions=1
+== paths.jsonl: 2 matching paths (existing at the last check first, then most sessions)
+  /tmp/atlas-demo/research/birdsong/data/labels/v2/labels.csv  status=exists checked=2026-03-16T09:00:00Z n_sessions=1
+  /tmp/atlas-demo/research/birdsong/data/labels/v1/labels.csv  status=missing checked=2026-03-16T09:00:00Z n_sessions=1
 == sessions: 2 matching transcripts (leads, not verified; most matches first)
   ...
 ```
@@ -115,13 +115,18 @@ dependencies.
 ### Design highlights
 
 - **Transcripts are leads, not truth.** "The data is at X" in a past session counts only after a timeout-guarded
-  check confirms X exists. Knowledge files mark paths `✓` or `✗` with the check date.
+  check confirms X exists. A stored check carries its time and describes that moment, not the present, so look again
+  before you rely on it.
 - **Every claim cites its source**: `[codex:<id13> <date>]`, `[claude:<id8> <date>]`, `[copilot:<id8> <date>]` or
   `[file:<path>]`, so you can trace it back and re-verify it.
 - **Review state is explicit.** The ledger stores a content hash per reviewed session, so a session that grows after
   review shows up again, and `mark-reviewed` only accepts sessions listed in the report you worked from.
 - **Self-correcting.** `refresh` flags sessions that consulted the atlas and then called something in it wrong or
   stale, so those get reviewed first.
+- **Excluding is not deleting, and not a privacy barrier.** After you exclude a session, the commands no longer show its
+  messages, findings, paths or tool calls. Knowledge pages, state, handovers and facts that cite it are still shown.
+  Everything already written stays on disk, where an agent can open the files directly
+  ([details](docs/configuration.md#what-excluding-a-session-does)).
 - **Replay is not new evidence.** History that T3 Code carries into a new provider thread is separated from the
   user's new message, so a correction survives and repeated history is not indexed again (D35).
 - **Every choice is documented.** 60 numbered [design decisions](docs/design-decisions.md) record the alternatives

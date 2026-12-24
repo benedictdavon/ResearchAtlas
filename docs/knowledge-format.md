@@ -34,7 +34,8 @@ decisions with reasons, user requests, results, failures, settings, changes and 
 transcript line it came from. A session that grew gets a second file, `<source>_<id>_2.md`; the newer file wins.
 
 Agents do not read these files at the start. They read `knowledge/`, and `find` searches the findings when they need
-detail. A finding is what a session said, so check it against the files before relying on it.
+detail. A finding is what a session said, so check it against the files before relying on it. The status behind a path
+(`✓existed 2026-03-16T09:15:00Z`) is the result of a check at that time, written by `check-claims` (D61).
 
 ## Entries
 

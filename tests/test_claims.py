@@ -14,6 +14,7 @@ from atlaslib.cli import main  # noqa: E402
 from atlaslib.core import work_paths  # noqa: E402
 
 SID = CX_ROOT[:13]
+CHECKED = "2026-12-20T14:05:09Z"
 
 
 class CheckClaimsTests(TempAtlasCase):
@@ -29,6 +30,7 @@ class CheckClaimsTests(TempAtlasCase):
             {"path": f"{ROOT_DP}/src/b.py", "status": "exists"},
             {"path": f"{ROOT_DP}/src/c.py", "status": "missing"},
         ]
+        rows = [{**r, "checked_at": CHECKED} for r in rows] + [{"path": "/mnt/undated", "status": "exists"}]
         dump_jsonl(work_paths(self.cfg)["paths"], rows)
         self.file = self.tmp / "claims.md"
 
@@ -48,19 +50,20 @@ class CheckClaimsTests(TempAtlasCase):
         cite = f"[codex:{SID} 2026-10-10]"
         paths = "`/mnt/data/a.csv` (raw); `c:\\lab\\b.csv` (old), `/mnt/new`; `src/a.py`"
         claim = f"- Uses `x` | paths: {paths} | who: USER | {cite}"
-        rc, out, err, lines = self.check(claim, f"- Slow | paths: `/mnt/slow` | {cite}")
+        rc, out, err, lines = self.check(claim, f"- Slow | paths: `/mnt/slow`; `/mnt/undated` | {cite}")
         self.assertEqual((rc, err), (0, ""))
         self.assertEqual(
             lines[4],
-            "- Uses `x` | paths: `/mnt/data/a.csv` ✓exists (raw); `c:\\lab\\b.csv` ✗missing (old), "
-            f"`/mnt/new` ?not-indexed; `src/a.py` | who: USER | {cite}",
+            f"- Uses `x` | paths: `/mnt/data/a.csv` ✓existed {CHECKED} (raw); "
+            f"`c:\\lab\\b.csv` ✗missing {CHECKED} (old), "
+            f"`/mnt/new` ?unchecked; `src/a.py` | who: USER | {cite}",
         )
-        self.assertIn("?unreachable", lines[5])
+        self.assertIn(f"`/mnt/slow` ?unreachable {CHECKED}; `/mnt/undated` ?unchecked", lines[5])
         self.assertIn("2 claims", out)
         self.assertEqual(lines[-2], "- free text")
         # A second run, or a status the model guessed, gives the same file.
         before = self.file.read_bytes()
-        self.file.write_bytes(before.replace("✗missing".encode(), "✓exists".encode()))
+        self.file.write_bytes(before.replace(f"✗missing {CHECKED}".encode(), "✓exists".encode()))
         self.assertEqual(self.cli("check-claims", str(self.file))[0], 0)
         self.assertEqual(self.file.read_bytes(), before)
 
@@ -69,7 +72,7 @@ class CheckClaimsTests(TempAtlasCase):
         rc, out, _, lines = self.check(f"- Loader | paths: `src/b.py` (new); `src/c.py` (old) | {cite}")
         self.assertEqual(rc, 0)
         # "missing" is not reported: the path may be relative to another folder.
-        self.assertEqual(lines[4], f"- Loader | paths: `src/b.py` ✓exists (new); `src/c.py` (old) | {cite}")
+        self.assertEqual(lines[4], f"- Loader | paths: `src/b.py` ✓existed {CHECKED} (new); `src/c.py` (old) | {cite}")
         self.assertIn("relative, not found 1", out)
 
     def test_citations_that_cannot_be_opened_are_reported(self):
