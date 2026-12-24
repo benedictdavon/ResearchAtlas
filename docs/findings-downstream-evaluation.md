@@ -130,5 +130,6 @@ python -B -m unittest evaluation.findings_downstream.test_findings_downstream
 ```
 
 The published rows hold every answer and command, not the tool results. What each agent was shown is therefore taken as
-recorded. A rebuilt project has the same text, but its path checks carry a new time, so its digest differs from the
-frozen one.
+recorded. A rebuilt project has the same text and differs only in one recorded field, the file time of the raw
+sessions (`raw_mtime`), so its digest differs from the frozen one. The frozen engine digests were made on Windows, where
+Git exports the code with CRLF line endings; on Linux the same code gives other digests.
